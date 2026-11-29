@@ -89,7 +89,7 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 | `windowfy` | 0 | 0 = move the existing task, 1 = start a new instance, 2 = automatic |
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
-| `showImeInWindow` | true | give the IME to the window's virtual display when the window is created (the pre-rewrite behaviour) |
+| `showImeInWindow` | true | give the IME to the window's virtual display once the app task has settled there, so the keyboard is not moved while it is attaching |
 | `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the display aspect ratio |
 
 ## Limitations

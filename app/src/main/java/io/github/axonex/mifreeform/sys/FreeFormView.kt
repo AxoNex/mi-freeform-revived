@@ -136,7 +136,7 @@ class FreeFormView(
                 orientation = android.widget.LinearLayout.HORIZONTAL
             }
             val back = MenuButton(context, GLYPH_BACK).apply {
-                contentDescription = context.getString(io.github.axonex.mifreeform.R.string.back)
+                contentDescription = "Back"
                 setOnTouchListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                         hideMenu()
