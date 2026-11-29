@@ -15,16 +15,22 @@ working.
 * **Entry point in Recents** – open Recents, tap the ⋮ menu on any app card and choose
   “Open in window” (“以小窗打开” / “以子母畫面開啟”). Nothing else in the launcher is hooked.
 * Up to 8 independent floating windows at the same time.
-* The virtual display always renders at the real screen resolution, so apps lay themselves out
-  exactly as they do full-screen; the window scales that picture down and keeps the screen
-  aspect ratio. Resizing is instant and never waits for the app to relayout.
-* Drag the nine-dot handle on the left of the control bar to move a window; drag the
-  bottom-right grip to change its size.
+* The virtual display uses a longer edge of 80% of the real screen and keeps the shorter edge
+  unchanged, so apps lay themselves out in a sane size; the window scales that picture and
+  resizing is instant (it never waits for the app to relayout).
+* A narrow strip on top of the window moves it; tapping the centred “…” opens a small popup
+  menu with the rotate action.
+* A narrow gesture bar at the bottom: drag its left/right ends to resize, or drag the centred
+  capsule. Dragging up past the threshold closes the window, dragging down past it promotes the
+  app to a normal fullscreen window; releasing before the threshold slides the window back with
+  an animation. Crossing the threshold twice (going and coming back) gives haptic feedback both
+  times.
 * Tap any window to bring it to the front.
-* Control bar: back, home, fullscreen (zoom to the whole screen), toggle IME policy, close.
-  The controls live in a horizontal scroller so every button stays reachable in narrow windows.
-* Long-press the close button to open the app picker.
-* Window contents are user scoped; title/icon follow the top task.
+* Rotate from the popup menu: the virtual display becomes landscape (or portrait again) and the
+  app is told so. Apps that lock themselves to portrait are left untouched; landscape-locked
+  apps open in landscape; orientation changes requested by the app are followed.
+* Windows close themselves when their app finishes.
+* Window contents are user scoped.
 * UI strings in English, Simplified Chinese and Traditional Chinese.
 * Launcher UI to list installed apps, send the current top task to a window, close all windows
   and edit the module configuration.
@@ -54,7 +60,7 @@ provides the API at runtime, so it must not be packaged into the APK.
 | `HookSystem` | `ActivityManagerService.systemReady`, `*checkBroadcastFromSystem` | resolve hidden services after boot; let the module's broadcast actions through the system-broadcast whitelist |
 | `HookLauncher` | `TaskOverlayFactory#getEnabledShortcuts` | append an “Open in floating window” `RemoteActionShortcut` to the Recents task menu |
 | `WindowController` | broadcast receiver in `system_server` | owns the windows, handles requests from the launcher and from the module UI |
-| `AppWindow` | `VirtualDisplay` + overlay view | creates the display, moves/starts the task and renders the surface |
+| `AppWindow` | `VirtualDisplay` + overlay view | creates the display, moves/starts the task, owns dragging, resizing, the capsule gestures and rotation |
 
 The module UI and `system_server` talk over explicit broadcasts (`io.github.axonex.mifreeform.action.*`);
 no AIDL, no content provider and no `ServiceManager`-provided binder is needed. Hidden platform
@@ -78,20 +84,22 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
 | `showImeInWindow` | true | set the display IME policy to `LOCAL` |
-| `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the screen aspect ratio |
+| `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the display aspect ratio |
 
 ## Limitations
 
 * The Recents entry only exists on launchers that build their task menu through
   `TaskOverlayFactory` (LineageOS 24 / Android 17 Launcher3 does).
-* “Fullscreen” zooms the floating window to the full screen; the task stays on its virtual
-  display. Closing the window (or hitting back from the window controls) moves the task back to
-  the default display.
-* The window keeps the screen aspect ratio, so there is no in-place rotation button; rotating
-  the device rotates the window with it.
-* The IME button only has a visible effect while a text field inside the window has focus: it
-  switches the display IME policy between `LOCAL` (keyboard inside the window) and
-  `FALLBACK_DISPLAY` (keyboard on the main display).
+* Dragging the capsule down past the threshold moves the task back to the default display and
+  closes the window, so the app ends up as a regular fullscreen app.
+* Dragging the capsule up past the threshold closes the window; the task lives on the virtual
+  display, so the app is stopped with it.
+* Rotation changes the virtual display shape (`VirtualDisplay#resize`) after pinning the
+  display rotation to 0. Whether an app follows the new configuration is up to the app; apps
+  that declare a fixed portrait orientation are skipped by the rotate action.
+* The window is not focusable, so the on-screen navigation bar is drawn by the main display;
+  BACK gestures and the 3-button BACK are delivered to the focused virtual-display task while
+  the window holds focus.
 * The virtual display is pinned to fullscreen (`IWindowManager#setWindowingMode`) so apps never
   fall back to the Android 17 desktop/taskbar shell inside a window.
 * Android 17 changes the argument lists of several hidden interfaces; all calls degrade to a

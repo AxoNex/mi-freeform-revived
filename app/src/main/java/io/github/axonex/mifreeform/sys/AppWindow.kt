@@ -1,16 +1,17 @@
 package io.github.axonex.mifreeform.sys
 
+import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.display.VirtualDisplayConfig
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
-import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.Surface
 import android.view.WindowManager
 import io.github.axonex.mifreeform.config.Config
@@ -23,20 +24,21 @@ import kotlin.math.roundToInt
 /**
  * One floating window.
  *
- * The virtual display is always created at the real screen resolution, so apps lay themselves
- * out exactly as they would full-screen. The overlay only scales that picture down, which makes
- * resizing instant and keeps text at a sane size inside small windows.
+ * The virtual display is sized so that its longer edge is 80% of the real screen's longer edge
+ * while the shorter edge keeps the real value. The overlay scales that picture to whatever size
+ * the user picked, so resizing is instant and never waits for the app to relayout.
  */
 class AppWindow(
     private val context: Context,
     private val config: Config,
     private val cmd: StartCmd,
     private val cascade: Int
-) : ControlBarView.Host {
+) : FreeFormView.Host {
 
     private val wm: WindowManager = context.getSystemService(WindowManager::class.java)
     private val dm: DisplayManager = context.getSystemService(DisplayManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
+    private val density = context.resources.displayMetrics.density
 
     private val screenW: Int
     private val screenH: Int
@@ -47,10 +49,18 @@ class AppWindow(
     private var displayId = -1
     private var taskId = cmd.taskId
     private var userId = cmd.userId
-    private var lastTitle = ""
+    private var topComponent: ComponentName? = cmd.component
     private var shown = false
+    private var missedPolls = 0
+    private var graceUntil = 0L
+    private var lastOrientationChange = 0L
+    private var orientating = false
+    private var animator: ValueAnimator? = null
 
-    /** Fraction of the real screen the window covers; aspect ratio is locked to the screen. */
+    private var landscape = false
+    private var displayW = 0
+    private var displayH = 0
+
     private var scale = 0.5f
     private var initialScale = 0.5f
     private var contentW = 0
@@ -58,23 +68,36 @@ class AppWindow(
     private var posX = 0f
     private var posY = 0f
 
-    private var savedScale = 0f
-    private var savedX = 0f
-    private var savedY = 0f
+    private var resizeStartW = 0
+    private var resizeStartX = 0f
+    private var resizingLeft = false
+
+    private var capsuleStartW = 0
+
+    private val dpPx: (Int) -> Int = { (it * density).toInt() }
+    private val topBarHeight = dpPx(18)
+    private val bottomBarHeight = dpPx(28)
+    private val barsHeight = topBarHeight + bottomBarHeight
+
+    /** Height / width of the virtual display, used for every window size calculation. */
+    private val displayRatio: Float
+        get() = displayH.toFloat() / displayW.toFloat()
 
     private val densityDpi: Int
         get() = if (config.densityDpi > 0) config.densityDpi else context.resources.displayMetrics.densityDpi
 
     private val pollTask = object : Runnable {
         override fun run() {
-            updateTaskInfo()
+            if (!shown) return
+            try {
+                updateTaskInfo()
+                checkRotation()
+            } catch (t: Throwable) {
+                MLog.w("poll failed: $t")
+            }
             if (shown) handler.postDelayed(this, 700L)
         }
     }
-
-    private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
-
-    private fun dpF(value: Int): Float = value * context.resources.displayMetrics.density
 
     val windowTaskId: Int get() = taskId
     val windowDisplayId: Int get() = displayId
@@ -84,50 +107,71 @@ class AppWindow(
         val bounds = wm.maximumWindowMetrics.bounds
         screenW = if (bounds.width() > 0) bounds.width() else 1080
         screenH = if (bounds.height() > 0) bounds.height() else 2400
+        if (taskId > 0) {
+            topComponent = lookupTaskComponent(taskId) ?: topComponent
+        }
+        landscape = isLandscapeLocked(orientationOf(topComponent))
+        computeDisplaySize()
         scale = (config.windowScalePercent / 100f).coerceIn(minScale(), maxScale())
         initialScale = scale
         contentW = (screenW * scale).roundToInt()
-        contentH = (screenH * scale).roundToInt()
+        contentH = (contentW * displayRatio).roundToInt()
     }
 
-    /** Smallest allowed fraction: keeps the window at least 140dp wide and 180dp tall. */
-    private fun minScale(): Float {
-        val byWidth = dpF(140) / screenW
-        val byHeight = dpF(180) / screenH
-        return min(maxScaleForHeight(), max(byWidth, byHeight))
+    // ------------------------------------------------------------------ geometry
+
+    private fun computeDisplaySize() {
+        val long = max(screenW, screenH)
+        val short = min(screenW, screenH)
+        val long80 = (long * 0.8f).roundToInt()
+        if (landscape) {
+            displayW = long80
+            displayH = short
+        } else {
+            displayW = short
+            displayH = long80
+        }
     }
 
-    /** Largest fraction that still leaves room for the control bar inside the screen. */
-    private fun maxScaleForHeight(): Float =
-        (screenH - dp(40)).toFloat() / screenH
+    private fun minContentW(): Int =
+        max(dpPx(150), (dpPx(160) / displayRatio).toInt())
 
-    private fun maxScale(): Float = min(1f, maxScaleForHeight())
+    private fun maxContentW(): Int {
+        val byWidth = (screenW - posX).toInt()
+        val byHeight = ((screenH - posY - barsHeight) / displayRatio).toInt()
+        return min(byWidth, byHeight).coerceAtLeast(minContentW())
+    }
+
+    private fun minScale(): Float = minContentW().toFloat() / screenW
+
+    private fun maxScale(): Float = maxContentW().toFloat() / screenW
+
+    // ------------------------------------------------------------------ lifecycle
 
     fun show() {
         view = FreeFormView(
             context,
             config.surfaceView,
             this,
-            screenW,
-            screenH,
+            displayW,
+            displayH,
             { surface -> onSurfaceReady(surface) },
-            { event -> forwardTouch(event) },
-            { w, h -> requestResize(w, h) }
+            { event -> forwardTouch(event) }
         )
         view.setContentSize(contentW, contentH)
-        view.bar.setImeLocal(config.showImeInWindow)
 
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 
-        posX = dpF(36 + cascade * 12)
-        posY = dpF(120 + cascade * 12)
+        posX = dpPx(36 + cascade * 12).toFloat()
+        posY = dpPx(96 + cascade * 12).toFloat()
         lp = WindowManager.LayoutParams(
             contentW,
-            contentH + dp(40),
+            contentH + barsHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             flags,
             PixelFormat.TRANSLUCENT
@@ -139,7 +183,8 @@ class AppWindow(
 
         wm.addView(view, lp)
         shown = true
-        MLog.i("window shown, task=$taskId scale=$scale")
+        graceUntil = SystemClock.uptimeMillis() + 2000L
+        MLog.i("window shown, task=$taskId landscape=$landscape display=${displayW}x$displayH")
     }
 
     private fun onSurfaceReady(surface: Surface) {
@@ -158,9 +203,9 @@ class AppWindow(
     private fun createDisplay(surface: Surface) {
         try {
             val displayConfig = VirtualDisplayConfig.Builder(
-                "mifreeform-" + android.os.SystemClock.uptimeMillis(),
-                screenW,
-                screenH,
+                "mifreeform-" + SystemClock.uptimeMillis(),
+                displayW,
+                displayH,
                 densityDpi
             ).setFlags(config.flags).build()
 
@@ -182,18 +227,25 @@ class AppWindow(
             return
         }
 
+        lockRotation()
         TaskApi.setDisplayWindowingMode(displayId, WINDOWING_MODE_FULLSCREEN)
-        MLog.i("virtual display $displayId ${screenW}x$screenH @$densityDpi, window scale=$scale")
-        val policy = TaskApi.getImePolicy(displayId)
-        view.bar.setImeLocal(policy != TaskApi.IME_POLICY_FALLBACK)
+        MLog.i("virtual display $displayId ${displayW}x$displayH @$densityDpi")
+        TaskApi.setImePolicy(
+            displayId,
+            if (config.showImeInWindow) TaskApi.IME_POLICY_LOCAL else TaskApi.IME_POLICY_FALLBACK
+        )
         startTask()
         handler.post(pollTask)
     }
 
+    private fun lockRotation() {
+        if (displayId > 0) TaskApi.setFixedRotation(displayId, Surface.ROTATION_0)
+    }
+
     private fun startTask() {
-        if (cmd.taskId > 0) {
-            if (!moveTaskHere(cmd.taskId)) {
-                MLog.w("moveRootTaskToDisplay(${cmd.taskId}, $displayId) failed, starting activity")
+        if (taskId > 0) {
+            if (!moveTaskHere(taskId)) {
+                MLog.w("moveRootTaskToDisplay($taskId, $displayId) failed, starting activity")
                 cmd.component?.let { startComponent(it) }
             }
             return
@@ -215,6 +267,7 @@ class AppWindow(
         if (moved) {
             taskId = id
             TaskApi.focusTask(id)
+            graceUntil = SystemClock.uptimeMillis() + 1500L
             handler.postDelayed({ focusIfNeeded() }, 200L)
         }
         return moved
@@ -230,47 +283,94 @@ class AppWindow(
     }
 
     private fun startComponent(component: ComponentName) {
-        TaskApi.startActivityOnDisplay(context, component, displayId, cmd.userId)
+        TaskApi.startActivityOnDisplay(context, component, displayId, userId)
     }
 
     private fun updateTaskInfo() {
         if (displayId < 0) return
-        val info = TaskApi.topTask(displayId) ?: return
+        val tasks = TaskApi.rootTasks(displayId)
+        val info = TaskApi.topTask(displayId)
+        val now = SystemClock.uptimeMillis()
+        if (info == null) {
+            if (taskId > 0 && now > graceUntil) {
+                missedPolls++
+                if (missedPolls >= 2) {
+                    MLog.i("display $displayId has no tasks, closing window")
+                    close(false)
+                }
+            }
+            return
+        }
         val id = TaskApi.taskId(info)
+        val ownTaskPresent = tasks.any { TaskApi.taskId(it) == taskId }
+        if (taskId > 0 && id != taskId && !ownTaskPresent) {
+            missedPolls++
+            if (missedPolls >= 2 && now > graceUntil) {
+                MLog.i("task $taskId finished, closing window")
+                close(false)
+                return
+            }
+        } else {
+            missedPolls = 0
+        }
         if (id > 0 && id != taskId) taskId = id
         userId = TaskApi.userId(info)
+        topComponent = TaskApi.topComponent(info) ?: topComponent
         if (id > 0 && !Reflect.boolField(info, "isFocused", true)) {
             TaskApi.focusTask(id)
         }
-        val component = TaskApi.topComponent(info) ?: return
-        val title = TaskApi.packageLabel(context, component.packageName, userId)
-        if (title != lastTitle) {
-            lastTitle = title
-            view.bar.title = title
+    }
+
+    /**
+     * The app may ask WindowManager for a new orientation; we snap the virtual display back to
+     * rotation 0 and resize it to the matching shape, so the picture and the window stay aligned.
+     */
+    private fun checkRotation() {
+        if (displayId <= 0 || orientating) return
+        val display = dm.getDisplay(displayId) ?: return
+        val rotation = display.rotation
+        if (rotation != Surface.ROTATION_90 && rotation != Surface.ROTATION_270) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastOrientationChange < 900L) return
+        lastOrientationChange = now
+        lockRotation()
+        applyOrientation(true)
+    }
+
+    private fun applyOrientation(targetLandscape: Boolean) {
+        if (orientating) return
+        if (targetLandscape == landscape) {
+            lockRotation()
+            return
+        }
+        orientating = true
+        try {
+            landscape = targetLandscape
+            computeDisplaySize()
+            lockRotation()
+            if (::view.isInitialized) {
+                view.setDisplaySize(displayW, displayH)
+                virtualDisplay?.resize(displayW, displayH, densityDpi)
+                scale = scale.coerceIn(minScale(), maxScale())
+                applyContentSize()
+            }
+            MLog.i("orientation applied, landscape=$landscape display=${displayW}x$displayH")
+        } catch (t: Throwable) {
+            MLog.w("orientation change failed: $t")
+        } finally {
+            orientating = false
         }
     }
 
-    private fun forwardTouch(event: MotionEvent) {
-        if (displayId <= 0 || contentW <= 0) return
-        TaskApi.injectMotion(displayId, event, screenW.toFloat() / contentW)
-    }
+    // ------------------------------------------------------------------ sizing
 
-    private fun requestResize(width: Int, height: Int) {
-        val px = max(dpF(140).toInt(), width)
-        val newScale = (px.toFloat() / screenW).coerceIn(minScale(), maxScale())
-        if (newScale == scale) return
-        applyScale(newScale)
-    }
-
-    /** Instant resize: only the overlay size and the texture scaling change. */
-    private fun applyScale(newScale: Float) {
-        scale = newScale
+    private fun applyContentSize() {
         contentW = (screenW * scale).roundToInt()
-        contentH = (screenH * scale).roundToInt()
+        contentH = (contentW * displayRatio).roundToInt()
         clampPosition()
         view.setContentSize(contentW, contentH)
         lp.width = contentW
-        lp.height = contentH + dp(40)
+        lp.height = contentH + barsHeight
         lp.x = posX.roundToInt()
         lp.y = posY.roundToInt()
         try {
@@ -280,9 +380,27 @@ class AppWindow(
         }
     }
 
+    private fun applyWidth(newWidth: Int) {
+        val width = newWidth.coerceIn(minContentW(), maxContentW())
+        scale = width.toFloat() / screenW
+        contentW = width
+        contentH = (contentW * displayRatio).roundToInt()
+        clampPosition()
+        view.setContentSize(contentW, contentH)
+        lp.width = contentW
+        lp.height = contentH + barsHeight
+        lp.x = posX.roundToInt()
+        lp.y = posY.roundToInt()
+        try {
+            wm.updateViewLayout(view, lp)
+        } catch (t: Throwable) {
+            MLog.w("resize update failed: $t")
+        }
+    }
+
     private fun clampPosition() {
         posX = posX.coerceIn(0f, max(0f, (screenW - contentW).toFloat()))
-        posY = posY.coerceIn(0f, max(0f, (screenH - contentH - dp(40)).toFloat()))
+        posY = posY.coerceIn(0f, max(0f, (screenH - contentH - barsHeight).toFloat()))
     }
 
     /** Re-adds the overlay view so it becomes the top-most window of this type. */
@@ -300,6 +418,8 @@ class AppWindow(
         if (!shown && displayId < 0) return
         shown = false
         handler.removeCallbacks(pollTask)
+        animator?.cancel()
+        animator = null
         if (moveTaskBack && taskId > 0 && displayId > 0) {
             TaskApi.moveTaskToDisplay(taskId, 0)
             TaskApi.focusTask(taskId)
@@ -319,12 +439,84 @@ class AppWindow(
         WindowController.onWindowClosed(this)
     }
 
-    // ControlBarView.Host -------------------------------------------------
+    /** Moves the app to the main display as a regular fullscreen app and closes the window. */
+    private fun maximize() {
+        if (!shown) return
+        if (taskId > 0) {
+            TaskApi.moveTaskToDisplay(taskId, 0)
+            TaskApi.focusTask(taskId)
+        } else {
+            cmd.component?.let { TaskApi.startActivityOnDisplay(context, it, 0, userId) }
+        }
+        close(false)
+    }
 
-    override fun onBarDrag(dx: Float, dy: Float) {
+    private fun animateWidthTo(target: Int) {
+        animator?.cancel()
+        val from = contentW
+        val to = target.coerceIn(minContentW(), maxContentW())
+        if (from == to) return
+        val animation = ValueAnimator.ofFloat(0f, 1f)
+        animation.duration = 200L
+        animation.addUpdateListener {
+            val fraction = (it.animatedValue as Float)
+            applyWidth((from + (to - from) * fraction).roundToInt())
+        }
+        animation.start()
+        animator = animation
+    }
+
+    // ------------------------------------------------------------------ touch plumbing
+
+    private fun forwardTouch(event: android.view.MotionEvent) {
+        if (displayId <= 0 || contentW <= 0) return
+        TaskApi.injectMotion(displayId, event, displayW.toFloat() / contentW)
+    }
+
+    // ------------------------------------------------------------------ orientation helpers
+
+    private fun orientationOf(component: ComponentName?): Int {
+        if (component == null) return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getActivityInfo(component, 0).screenOrientation
+        } catch (t: Throwable) {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun isLandscapeLocked(orientation: Int): Boolean =
+        orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+            orientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE ||
+            orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
+            orientation == ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+
+    private fun isPortraitLocked(orientation: Int): Boolean =
+        orientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT ||
+            orientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT ||
+            orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT ||
+            orientation == ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+
+    private fun canRotate(): Boolean {
+        val component = topComponent ?: return true
+        return !isPortraitLocked(orientationOf(component))
+    }
+
+    private fun lookupTaskComponent(id: Int): ComponentName? {
+        for (display in 0..4) {
+            for (info in TaskApi.rootTasks(display)) {
+                if (TaskApi.taskId(info) == id) return TaskApi.topComponent(info)
+            }
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------------ FreeFormView.Host
+
+    override fun onWindowDrag(dx: Float, dy: Float) {
         if (!shown) return
         posX = (posX + dx).coerceIn(0f, max(0f, (screenW - contentW).toFloat()))
-        posY = (posY + dy).coerceIn(0f, max(0f, (screenH - contentH - dp(40)).toFloat()))
+        posY = (posY + dy).coerceIn(0f, max(0f, (screenH - contentH - barsHeight).toFloat()))
         lp.x = posX.roundToInt()
         lp.y = posY.roundToInt()
         try {
@@ -338,64 +530,64 @@ class AppWindow(
         if (shown) WindowController.raise(this)
     }
 
-    override fun onBack() {
-        if (displayId > 0) TaskApi.injectKey(displayId, KeyEvent.KEYCODE_BACK)
+    override fun onDotsTapped() {
+        if (shown) view.setMenuOpen(true)
     }
 
-    override fun onHome() {
-        if (displayId <= 0) return
-        if (!TaskApi.startHomeOnDisplay(context, displayId, userId)) {
-            TaskApi.injectKey(displayId, KeyEvent.KEYCODE_HOME)
-        }
-    }
-
-    override fun onFullscreen() {
+    override fun onRotateRequested() {
         if (!shown) return
-        val full = maxScale()
-        if (scale < full - 0.001f) {
-            savedScale = scale
-            savedX = posX
-            savedY = posY
-            applyScale(full)
-            posX = 0f
-            posY = 0f
-            lp.x = 0
-            lp.y = 0
-            try {
-                wm.updateViewLayout(view, lp)
-            } catch (t: Throwable) {
-                MLog.w("fullscreen update failed: $t")
-            }
-        } else {
-            applyScale(if (savedScale > 0f) savedScale else initialScale)
-            posX = savedX
-            posY = savedY
-            clampPosition()
-            lp.x = posX.roundToInt()
-            lp.y = posY.roundToInt()
-            try {
-                wm.updateViewLayout(view, lp)
-            } catch (t: Throwable) {
-                MLog.w("restore window failed: $t")
-            }
+        if (!canRotate()) {
+            MLog.i("rotate ignored: the top activity does not support landscape")
+            return
         }
+        applyOrientation(!landscape)
     }
 
-    override fun onIme() {
-        if (displayId <= 0) return
-        val current = TaskApi.getImePolicy(displayId)
-        val local = current == TaskApi.IME_POLICY_FALLBACK || current < 0
-        val next = if (local) TaskApi.IME_POLICY_LOCAL else TaskApi.IME_POLICY_FALLBACK
-        TaskApi.setImePolicy(displayId, next)
-        view.bar.setImeLocal(local)
+    override fun onResizeBegin(leftEdge: Boolean) {
+        animator?.cancel()
+        animator = null
+        resizingLeft = leftEdge
+        resizeStartW = contentW
+        resizeStartX = posX
     }
 
-    override fun onClose() {
-        close(true)
+    override fun onResizeDelta(dx: Float) {
+        if (!shown) return
+        var newWidth = if (resizingLeft) resizeStartW - dx.toInt() else resizeStartW + dx.toInt()
+        if (resizingLeft) {
+            var newX = resizeStartX + (resizeStartW - newWidth)
+            if (newX < 0f) {
+                newWidth = (resizeStartW + resizeStartX).toInt()
+                newX = 0f
+            }
+            posX = newX
+        }
+        applyWidth(newWidth)
     }
 
-    override fun onOpenAppList() {
-        WindowController.openAppList()
+    override fun onResizeEnd() {
+        MLog.i("resize finished at ${contentW}x$contentH")
+    }
+
+    override fun onCapsuleBegin() {
+        animator?.cancel()
+        animator = null
+        capsuleStartW = contentW
+    }
+
+    override fun onCapsuleDelta(dy: Float) {
+        if (!shown) return
+        val delta = (dy * 0.8f).roundToInt()
+        applyWidth(capsuleStartW + delta)
+    }
+
+    override fun onCapsuleRelease(direction: Int) {
+        if (!shown) return
+        when (direction) {
+            1 -> maximize()
+            -1 -> close(false)
+            else -> animateWidthTo(capsuleStartW)
+        }
     }
 
     private companion object {

@@ -108,6 +108,14 @@ object TaskApi {
     fun setDisplayWindowingMode(displayId: Int, mode: Int): Boolean =
         displayId > 0 && invoke(Sys.iwm, "setWindowingMode", displayId, mode)
 
+    /**
+     * Pins the user rotation of one display. The window keeps its virtual display at rotation 0
+     * and expresses orientation through the display shape instead, which keeps the rendered
+     * picture and the window bounds aligned.
+     */
+    fun setFixedRotation(displayId: Int, rotation: Int): Boolean =
+        displayId > 0 && invoke(Sys.iwm, "setFixedToUserRotation", displayId, rotation)
+
     /** Makes the task the focused task of its display; keys and IME follow this task. */
     fun focusTask(taskId: Int): Boolean = taskId > 0 && invoke(Sys.iatm, "setFocusedTask", taskId)
 
