@@ -20,7 +20,14 @@ data class Config(
      * Initial window size as a percentage of the real screen width. The window keeps the
      * screen aspect ratio, so this single value also determines its height.
      */
-    var windowScalePercent: Int = 55
+    var windowScalePercent: Int = 55,
+
+    /**
+     * Longer edge of the virtual display as a percentage of the real screen's longer edge. The
+     * shorter edge keeps its real value, so this also changes the aspect ratio and how large the
+     * app looks inside the window.
+     */
+    var longEdgePercent: Int = DEFAULT_LONG_EDGE_PERCENT
 ) {
     fun toJson(): String = JSONObject().apply {
         put("configVersion", CONFIG_VERSION)
@@ -31,6 +38,7 @@ data class Config(
         put("surfaceView", surfaceView)
         put("recentsBackHome", recentsBackHome)
         put("windowScalePercent", windowScalePercent)
+        put("longEdgePercent", longEdgePercent)
     }.toString()
 
     fun copyFrom(other: Config) {
@@ -41,10 +49,11 @@ data class Config(
         surfaceView = other.surfaceView
         recentsBackHome = other.recentsBackHome
         windowScalePercent = other.windowScalePercent
+        longEdgePercent = other.longEdgePercent
     }
 
     companion object {
-        const val CONFIG_VERSION = 3
+        const val CONFIG_VERSION = 4
 
         /** VirtualDisplayConfig flags used by the first release. */
         private const val LEGACY_DENSITY_DPI = 200
@@ -62,6 +71,9 @@ data class Config(
 
         const val MIN_SCALE_PERCENT = 15
         const val MAX_SCALE_PERCENT = 100
+        const val DEFAULT_LONG_EDGE_PERCENT = 75
+        const val MIN_LONG_EDGE_PERCENT = 40
+        const val MAX_LONG_EDGE_PERCENT = 100
 
         fun fromJson(raw: String?): Config {
             val c = Config()
@@ -76,6 +88,8 @@ data class Config(
                 c.recentsBackHome = o.optBoolean("recentsBackHome", c.recentsBackHome)
                 c.windowScalePercent = o.optInt("windowScalePercent", c.windowScalePercent)
                     .coerceIn(MIN_SCALE_PERCENT, MAX_SCALE_PERCENT)
+                c.longEdgePercent = o.optInt("longEdgePercent", c.longEdgePercent)
+                    .coerceIn(MIN_LONG_EDGE_PERCENT, MAX_LONG_EDGE_PERCENT)
                 if (o.optInt("configVersion", 1) < CONFIG_VERSION) migrateLegacy(c, o)
             } catch (t: Throwable) {
             }
@@ -98,6 +112,9 @@ data class Config(
             }
             if (version < 3) {
                 c.windowScalePercent = 55
+            }
+            if (version < 4) {
+                c.longEdgePercent = DEFAULT_LONG_EDGE_PERCENT
             }
         }
     }

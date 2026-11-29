@@ -15,7 +15,7 @@ working.
 * **Entry point in Recents** – open Recents, tap the ⋮ menu on any app card and choose
   “Open in window” (“以小窗打开” / “以子母畫面開啟”). Nothing else in the launcher is hooked.
 * Up to 8 independent floating windows at the same time.
-* The virtual display uses a longer edge of 80% of the real screen and keeps the shorter edge
+* The virtual display uses a longer edge measured as a percentage of the real screen (75% by default) and keeps the shorter edge
   unchanged, so apps lay themselves out in a sane size; the window scales that picture and
   resizing is instant (it never waits for the app to relayout).
 * A narrow strip on top of the window moves it; tapping the centred “…” opens a small popup
@@ -90,6 +90,7 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
 | `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the display aspect ratio |
+| `longEdgePercent` | 75 | longer edge of the virtual display as a percentage of the screen's longer edge; the shorter edge keeps its real size |
 
 ## Limitations
 

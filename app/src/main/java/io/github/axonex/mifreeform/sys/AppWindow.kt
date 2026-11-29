@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 /**
  * One floating window.
  *
- * The virtual display is sized so that its longer edge is 80% of the real screen's longer edge
+ * The virtual display is sized so that its longer edge is [Config.longEdgePercent] of the real screen's longer edge
  * while the shorter edge keeps the real value. The overlay scales that picture to whatever size
  * the user picked, so resizing is instant and never waits for the app to relayout.
  */
@@ -160,13 +160,13 @@ class AppWindow(
     private fun computeDisplaySize() {
         val long = max(screenW, screenH)
         val short = min(screenW, screenH)
-        val long80 = (long * 0.8f).roundToInt()
+        val scaledLong = (long * config.longEdgePercent / 100f).roundToInt()
         if (landscape) {
-            displayW = long80
+            displayW = scaledLong
             displayH = short
         } else {
             displayW = short
-            displayH = long80
+            displayH = scaledLong
         }
     }
 

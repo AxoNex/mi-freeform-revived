@@ -26,6 +26,7 @@ class SettingsActivity : Activity() {
 
     private lateinit var density: EditText
     private lateinit var width: EditText
+    private lateinit var longEdge: EditText
     private lateinit var windowfy: RadioGroup
     private lateinit var surfaceView: CheckBox
     private lateinit var recentsBackHome: CheckBox
@@ -64,6 +65,7 @@ class SettingsActivity : Activity() {
 
         density = numberField(root, R.string.density, 0)
         width = numberField(root, R.string.window_width, 55)
+        longEdge = numberField(root, R.string.long_edge_percent, Config.DEFAULT_LONG_EDGE_PERCENT)
 
         root.addView(label(R.string.windowfy))
         windowfy = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
@@ -97,7 +99,10 @@ class SettingsActivity : Activity() {
             recentsBackHome = recentsBackHome.isChecked,
             windowScalePercent = width.text.toString().toIntOrNull()
                 ?.coerceIn(Config.MIN_SCALE_PERCENT, Config.MAX_SCALE_PERCENT)
-                ?: 55
+                ?: 55,
+            longEdgePercent = longEdge.text.toString().toIntOrNull()
+                ?.coerceIn(Config.MIN_LONG_EDGE_PERCENT, Config.MAX_LONG_EDGE_PERCENT)
+                ?: Config.DEFAULT_LONG_EDGE_PERCENT
         )
         StatusClient.send(this, Const.ACTION_UPDATE_CONFIG) {
             it.putExtra(Const.EXTRA_CONFIG, config.toJson())
@@ -108,6 +113,7 @@ class SettingsActivity : Activity() {
     private fun fill(config: Config) {
         density.setText(config.densityDpi.toString())
         width.setText(config.windowScalePercent.toString())
+        longEdge.setText(config.longEdgePercent.toString())
         val index = config.windowfy.coerceIn(0, 2)
         windowfy.check(windowfy.getChildAt(index).id)
         surfaceView.isChecked = config.surfaceView

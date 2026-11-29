@@ -14,6 +14,7 @@
     <string name="status_windows">已打开 %1$d 个窗口</string>
     <string name="density">屏幕密度（dpi，0 = 跟随系统）</string>
     <string name="window_width">初始宽度（占屏幕百分比）</string>
+    <string name="long_edge_percent">应用长边（占屏幕百分比）</string>
     <string name="windowfy">开窗方式</string>
     <string name="windowfy_move">移动现有任务</string>
     <string name="windowfy_start">启动新实例</string>

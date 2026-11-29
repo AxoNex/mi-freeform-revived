@@ -14,6 +14,7 @@
     <string name="status_windows">%1$d window(s) open</string>
     <string name="density">Density (dpi, 0 = follow system)</string>
     <string name="window_width">Initial width (% of screen)</string>
+    <string name="long_edge_percent">Longer edge of the app (% of the screen)</string>
     <string name="windowfy">Windowfy mode</string>
     <string name="windowfy_move">Move existing task</string>
     <string name="windowfy_start">Start a new instance</string>
