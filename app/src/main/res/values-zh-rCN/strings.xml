@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mi-FreeForm</string>
+    <string name="module_desc">在 LineageOS 24 (Android 17) 上以小窗打开任意应用。</string>
+    <string name="settings">设置</string>
+    <string name="pick_app">以小窗打开应用</string>
+    <string name="open_in_freeform">以小窗打开</string>
+    <string name="open_picker">选择应用</string>
+    <string name="open_current">当前应用转小窗</string>
+    <string name="reset_all">关闭所有小窗</string>
+    <string name="status_checking">正在检查模块状态…</string>
+    <string name="status_inactive">模块未激活。请在 libxposed 管理器中启用并重启。</string>
+    <string name="status_active">模块已激活（API %1$d，构建 %2$s）</string>
+    <string name="status_windows">已打开 %1$d 个窗口</string>
+    <string name="density">屏幕密度（dpi，0 = 跟随系统）</string>
+    <string name="window_width">默认宽度（dp）</string>
+    <string name="window_height">默认高度（dp）</string>
+    <string name="windowfy">开窗方式</string>
+    <string name="windowfy_move">移动现有任务</string>
+    <string name="windowfy_start">启动新实例</string>
+    <string name="windowfy_auto">自动</string>
+    <string name="use_surface_view">使用 SurfaceView 替代 TextureView</string>
+    <string name="ime_in_window">输入法保留在小窗内</string>
+    <string name="recents_back_home">从最近任务打开后返回桌面</string>
+    <string name="save">保存</string>
+    <string name="saved">设置已发送到模块</string>
+    <string name="module_offline">Mi-FreeForm 服务未运行，模块是否已启用？</string>
+    <string name="recents_hint">提示：打开任意应用，进入最近任务，点击卡片上的 ⋮ 菜单，选择“以小窗打开”。</string>
+    <string name="no_apps">未找到可启动的应用。</string>
+</resources>

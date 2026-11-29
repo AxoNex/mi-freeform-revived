@@ -1,5 +1,6 @@
 package io.github.axonex.mifreeform.sys
 
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -15,7 +16,9 @@ import android.view.Surface
 import android.view.WindowManager
 import io.github.axonex.mifreeform.config.Config
 import io.github.axonex.mifreeform.util.MLog
+import io.github.axonex.mifreeform.util.Reflect
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * One floating window: an overlay view plus the virtual display its content lives on.
@@ -41,6 +44,13 @@ class AppWindow(
     private var contentH = 0
     private var shown = false
     private var lastTitle = ""
+    private var posX = 0f
+    private var posY = 0f
+    private var pendingFullscreen = false
+
+    /** Virtual display density; 0 in the config means "use the real display density". */
+    private val densityDpi: Int
+        get() = if (config.densityDpi > 0) config.densityDpi else context.resources.displayMetrics.densityDpi
 
     private val pollTask = object : Runnable {
         override fun run() {
@@ -53,6 +63,7 @@ class AppWindow(
 
     val windowTaskId: Int get() = taskId
     val windowDisplayId: Int get() = displayId
+    val isShownState: Boolean get() = shown
 
     init {
         contentW = dp(max(140, config.defaultWindowWidth))
@@ -76,6 +87,8 @@ class AppWindow(
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
             WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
 
+        posX = dp(72 + cascade * 18).toFloat()
+        posY = dp(160 + cascade * 18).toFloat()
         lp = WindowManager.LayoutParams(
             contentW,
             contentH + dp(40),
@@ -84,8 +97,8 @@ class AppWindow(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(72 + cascade * 18)
-            y = dp(160 + cascade * 18)
+            x = posX.roundToInt()
+            y = posY.roundToInt()
         }
 
         wm.addView(view, lp)
@@ -112,7 +125,7 @@ class AppWindow(
                 "mifreeform-" + SystemClock.uptimeMillis(),
                 contentW,
                 contentH,
-                config.densityDpi
+                densityDpi
             ).setFlags(config.flags).build()
 
             val display = dm.createVirtualDisplay(
@@ -133,7 +146,10 @@ class AppWindow(
             return
         }
 
-        MLog.i("virtual display $displayId created ${contentW}x$contentH @${config.densityDpi}")
+        // Pin the display to fullscreen before any task lands on it: otherwise Android 17 can
+        // put the app into a freeform (desktop-style) window with a caption bar.
+        TaskApi.setDisplayWindowingMode(displayId, WINDOWING_MODE_FULLSCREEN)
+        MLog.i("virtual display $displayId created ${contentW}x$contentH @$densityDpi")
         if (config.showImeInWindow) {
             TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
         }
@@ -143,7 +159,7 @@ class AppWindow(
 
     private fun startTask() {
         if (cmd.taskId > 0) {
-            if (!TaskApi.moveTaskToDisplay(cmd.taskId, displayId)) {
+            if (!moveTaskHere(cmd.taskId)) {
                 MLog.w("moveRootTaskToDisplay(${cmd.taskId}, $displayId) failed, starting activity")
                 cmd.component?.let { startComponent(it) }
             }
@@ -153,7 +169,7 @@ class AppWindow(
         val moveExisting = config.windowfy == 0 || config.windowfy == 2
         if (moveExisting) {
             val existing = TaskApi.findTaskForPackage(component.packageName, cmd.userId)
-            if (existing > 0 && TaskApi.moveTaskToDisplay(existing, displayId)) {
+            if (existing > 0 && moveTaskHere(existing)) {
                 taskId = existing
                 return
             }
@@ -161,7 +177,26 @@ class AppWindow(
         startComponent(component)
     }
 
-    private fun startComponent(component: android.content.ComponentName) {
+    private fun moveTaskHere(id: Int): Boolean {
+        val moved = TaskApi.moveTaskToDisplay(id, displayId)
+        if (moved) {
+            taskId = id
+            TaskApi.focusTask(id)
+            handler.postDelayed({ focusIfNeeded() }, 200L)
+        }
+        return moved
+    }
+
+    private fun focusIfNeeded() {
+        if (displayId < 0 || taskId <= 0) return
+        val info = TaskApi.topTask(displayId) ?: return
+        if (TaskApi.taskId(info) != taskId) return
+        if (!Reflect.boolField(info, "isFocused", true)) {
+            TaskApi.focusTask(taskId)
+        }
+    }
+
+    private fun startComponent(component: ComponentName) {
         TaskApi.startActivityOnDisplay(context, component, displayId, cmd.userId)
     }
 
@@ -169,8 +204,12 @@ class AppWindow(
         if (displayId < 0) return
         val info = TaskApi.topTask(displayId) ?: return
         val id = TaskApi.taskId(info)
-        if (id > 0) taskId = id
+        if (id > 0 && id != taskId) taskId = id
         userId = TaskApi.userId(info)
+        // Keep the app focused on its display so injected keys reach it instead of a shell.
+        if (id > 0 && !Reflect.boolField(info, "isFocused", true)) {
+            TaskApi.focusTask(id)
+        }
         val component = TaskApi.topComponent(info) ?: return
         val title = TaskApi.packageLabel(context, component.packageName, userId)
         if (title != lastTitle) {
@@ -202,7 +241,7 @@ class AppWindow(
             MLog.w("updateViewLayout failed: $t")
         }
         try {
-            virtualDisplay?.resize(contentW, contentH, config.densityDpi)
+            virtualDisplay?.resize(contentW, contentH, densityDpi)
         } catch (t: Throwable) {
             MLog.w("virtual display resize failed: $t")
         }
@@ -215,12 +254,24 @@ class AppWindow(
         applyContentSize()
     }
 
+    /** Re-adds the overlay view so it becomes the top-most window of this type. */
+    fun bringToFront() {
+        if (!shown || !::view.isInitialized || !::lp.isInitialized) return
+        try {
+            wm.removeView(view)
+            wm.addView(view, lp)
+        } catch (t: Throwable) {
+            MLog.w("bringToFront failed: $t")
+        }
+    }
+
     fun close(moveTaskBack: Boolean) {
         if (!shown && displayId < 0) return
         shown = false
         handler.removeCallbacks(pollTask)
         if (moveTaskBack && taskId > 0 && displayId > 0) {
             TaskApi.moveTaskToDisplay(taskId, 0)
+            TaskApi.focusTask(taskId)
         }
         try {
             wm.removeView(view)
@@ -241,13 +292,19 @@ class AppWindow(
 
     override fun onBarDrag(dx: Float, dy: Float) {
         if (!shown) return
-        lp.x += dx.toInt()
-        lp.y += dy.toInt()
+        posX += dx
+        posY += dy
+        lp.x = posX.roundToInt()
+        lp.y = posY.roundToInt()
         try {
             wm.updateViewLayout(view, lp)
         } catch (t: Throwable) {
             MLog.w("drag update failed: $t")
         }
+    }
+
+    override fun onRaise() {
+        WindowController.raise(this)
     }
 
     override fun onBack() {
@@ -263,11 +320,44 @@ class AppWindow(
     }
 
     override fun onFullscreen() {
-        if (taskId > 0 && displayId > 0) {
-            TaskApi.moveTaskToDisplay(taskId, 0)
-            TaskApi.moveTaskToFront(taskId)
+        if (displayId <= 0) return
+        val id = taskId
+        if (id <= 0) {
+            // No tracked task: restart the activity on the default display instead of closing
+            // the window blindly.
+            val component = TaskApi.topTask(displayId)?.let { TaskApi.topComponent(it) }
+            if (component != null && TaskApi.startActivityOnDisplay(context, component, 0, userId)) {
+                close(false)
+            }
+            return
         }
-        close(false)
+        if (pendingFullscreen) return
+        pendingFullscreen = true
+        if (!TaskApi.moveTaskToDisplay(id, 0)) {
+            pendingFullscreen = false
+            MLog.w("fullscreen: could not move task $id to the default display")
+            return
+        }
+        TaskApi.moveTaskToFront(id)
+        TaskApi.focusTask(id)
+        val deadline = SystemClock.uptimeMillis() + 1500L
+        val check = object : Runnable {
+            override fun run() {
+                if (!shown) return
+                if (!TaskApi.taskOnDisplay(id, displayId)) {
+                    pendingFullscreen = false
+                    close(false)
+                    return
+                }
+                if (SystemClock.uptimeMillis() >= deadline) {
+                    pendingFullscreen = false
+                    MLog.w("fullscreen: task $id stayed on display $displayId")
+                    return
+                }
+                handler.postDelayed(this, 100L)
+            }
+        }
+        handler.postDelayed(check, 100L)
     }
 
     override fun onIme() {
@@ -287,5 +377,9 @@ class AppWindow(
 
     override fun onOpenAppList() {
         WindowController.openAppList()
+    }
+
+    private companion object {
+        const val WINDOWING_MODE_FULLSCREEN = 1
     }
 }

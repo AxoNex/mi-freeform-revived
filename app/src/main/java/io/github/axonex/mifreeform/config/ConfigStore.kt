@@ -11,12 +11,22 @@ object ConfigStore {
         private set
 
     fun load(): Config {
+        var needsWrite = false
         current = try {
-            if (file.exists()) Config.fromJson(file.readText()) else Config()
+            if (file.exists()) {
+                val raw = file.readText()
+                val parsed = Config.fromJson(raw)
+                // Persist migrations so an upgraded install does not re-run them forever.
+                needsWrite = !raw.contains("\"configVersion\":${Config.CONFIG_VERSION}")
+                parsed
+            } else {
+                Config()
+            }
         } catch (t: Throwable) {
             MLog.w("failed to read config: $t")
             Config()
         }
+        if (needsWrite) save(current)
         return current
     }
 

@@ -64,7 +64,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(24), dp(24), dp(24), dp(28))
         }
 
-        density = numberField(root, R.string.density, 200)
+        density = numberField(root, R.string.density, 0)
         width = numberField(root, R.string.window_width, 260)
         height = numberField(root, R.string.window_height, 360)
 
@@ -94,7 +94,7 @@ class SettingsActivity : Activity() {
 
     private fun save() {
         val config = Config(
-            densityDpi = density.text.toString().toIntOrNull()?.coerceIn(80, 640) ?: 200,
+            densityDpi = density.text.toString().toIntOrNull()?.coerceIn(0, 640) ?: 0,
             flags = Config.DEFAULT_FLAGS,
             windowfy = windowfy.indexOfChild(findViewById(windowfy.checkedRadioButtonId)).coerceIn(0, 2),
             surfaceView = surfaceView.isChecked,

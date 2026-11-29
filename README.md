@@ -13,13 +13,15 @@ working.
 ## Features
 
 * **Entry point in Recents** – open Recents, tap the ⋮ menu on any app card and choose
-  “Open in floating window”. Nothing else in the launcher is hooked.
+  “Open in window” (“以小窗打开” / “以子母畫面開啟”). Nothing else in the launcher is hooked.
 * Up to 8 independent floating windows at the same time.
 * Drag the title bar to move a window, drag the bottom-right grip to resize it.
+* Tap any window to bring it to the front.
 * Title-bar controls: back, home, rotate, fullscreen, toggle IME policy, close.
 * Long-press the close button to open the app picker; long-press the title bar to lock the
   current rotation.
 * Window contents are user scoped; title/icon follow the top task.
+* UI strings in English, Simplified Chinese and Traditional Chinese.
 * Launcher UI to list installed apps, send the current top task to a window, close all windows
   and edit the module configuration.
 
@@ -66,8 +68,8 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `densityDpi` | 200 | density of the virtual display |
-| `flags` | 1668 | `VIRTUAL_DISPLAY_FLAG_*` mask (`SECURE`, `ROTATES_WITH_CONTENT`, …) |
+| `densityDpi` | 0 | density of the virtual display; 0 follows the real display |
+| `flags` | 1028 | `VIRTUAL_DISPLAY_FLAG_*` mask (`SECURE | TRUSTED`) |
 | `windowfy` | 0 | 0 = move the existing task, 1 = start a new instance, 2 = automatic |
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
@@ -78,6 +80,10 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 
 * The Recents entry only exists on launchers that build their task menu through
   `TaskOverlayFactory` (LineageOS 24 / Android 17 Launcher3 does).
+* “Fullscreen” moves the app back to the default display and closes its floating window; it is
+  not an in-place zoom of the overlay.
+* The virtual display is pinned to fullscreen (`IWindowManager#setWindowingMode`) so apps never
+  fall back to the Android 17 desktop/taskbar shell inside a window.
 * Android 17 changes the argument lists of several hidden interfaces; all calls degrade to a
   logged no-op if a symbol cannot be resolved.
 * If the system refuses to move a task onto the virtual display, the module falls back to

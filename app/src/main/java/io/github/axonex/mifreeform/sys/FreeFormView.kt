@@ -21,7 +21,7 @@ import kotlin.math.max
 class FreeFormView(
     context: Context,
     useSurfaceView: Boolean,
-    host: ControlBarView.Host,
+    private val host: ControlBarView.Host,
     private val onSurfaceReady: (Surface) -> Unit,
     private val onForwardTouch: (MotionEvent) -> Unit,
     private val onResizeRequest: (Int, Int) -> Unit
@@ -68,6 +68,7 @@ class FreeFormView(
         preview = if (useSurfaceView) createSurfaceView() else createTextureView()
         preview.setOnTouchListener { _, event ->
             onForwardTouch(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP) host.onRaise()
             true
         }
         addView(preview, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -96,6 +97,7 @@ class FreeFormView(
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     resizing = false
+                    host.onRaise()
                     true
                 }
 

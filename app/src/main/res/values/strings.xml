@@ -4,7 +4,7 @@
     <string name="module_desc">Open any app in a floating window on LineageOS 24 (Android 17).</string>
     <string name="settings">Settings</string>
     <string name="pick_app">Open app in window</string>
-    <string name="open_in_freeform">Open in floating window</string>
+    <string name="open_in_freeform">Open in window</string>
     <string name="open_picker">Open an app</string>
     <string name="open_current">Current app to window</string>
     <string name="reset_all">Close all windows</string>
@@ -12,7 +12,7 @@
     <string name="status_inactive">Module is not active. Enable it in the libxposed manager and reboot.</string>
     <string name="status_active">Module active (API %1$d, build %2$s)</string>
     <string name="status_windows">%1$d window(s) open</string>
-    <string name="density">Density (dpi)</string>
+    <string name="density">Density (dpi, 0 = follow system)</string>
     <string name="window_width">Default width (dp)</string>
     <string name="window_height">Default height (dp)</string>
     <string name="windowfy">Windowfy mode</string>
@@ -25,6 +25,6 @@
     <string name="save">Save</string>
     <string name="saved">Settings sent to the module</string>
     <string name="module_offline">Mi-FreeForm service is not running. Is the module enabled?</string>
-    <string name="recents_hint">Tip: open any app, go to Recents, tap the ⋮ menu on its card and choose “Open in floating window”.</string>
+    <string name="recents_hint">Tip: open any app, go to Recents, tap the ⋮ menu on its card and choose “Open in window”.</string>
     <string name="no_apps">No launchable apps found.</string>
 </resources>

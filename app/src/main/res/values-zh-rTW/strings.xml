@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mi-FreeForm</string>
+    <string name="module_desc">在 LineageOS 24 (Android 17) 上以子母畫面開啟任何應用程式。</string>
+    <string name="settings">設定</string>
+    <string name="pick_app">以子母畫面開啟應用程式</string>
+    <string name="open_in_freeform">以子母畫面開啟</string>
+    <string name="open_picker">選擇應用程式</string>
+    <string name="open_current">將目前應用程式轉為子母畫面</string>
+    <string name="reset_all">關閉所有子母畫面</string>
+    <string name="status_checking">正在檢查模組狀態…</string>
+    <string name="status_inactive">模組未啟用。請在 libxposed 管理員中啟用並重新開機。</string>
+    <string name="status_active">模組已啟用（API %1$d，建置 %2$s）</string>
+    <string name="status_windows">已開啟 %1$d 個視窗</string>
+    <string name="density">螢幕密度（dpi，0 = 跟隨系統）</string>
+    <string name="window_width">預設寬度（dp）</string>
+    <string name="window_height">預設高度（dp）</string>
+    <string name="windowfy">開窗方式</string>
+    <string name="windowfy_move">移動現有工作</string>
+    <string name="windowfy_start">啟動新執行個體</string>
+    <string name="windowfy_auto">自動</string>
+    <string name="use_surface_view">使用 SurfaceView 取代 TextureView</string>
+    <string name="ime_in_window">輸入法保留在子母畫面內</string>
+    <string name="recents_back_home">從最近使用的工作開啟後返回桌面</string>
+    <string name="save">儲存</string>
+    <string name="saved">設定已傳送到模組</string>
+    <string name="module_offline">Mi-FreeForm 服務未執行，模組是否已啟用？</string>
+    <string name="recents_hint">提示：開啟任何應用程式，進入最近使用的工作，點選卡片上的 ⋮ 選單，選擇「以子母畫面開啟」。</string>
+    <string name="no_apps">找不到可啟動的應用程式。</string>
+</resources>

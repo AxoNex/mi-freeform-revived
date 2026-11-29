@@ -169,4 +169,16 @@ object WindowController {
     fun onWindowClosed(window: AppWindow) {
         mainHandler.post { windows.remove(window) }
     }
+
+    /**
+     * Moves [window] to the top of the overlay stack. The window manager stacks windows of the
+     * same type in the order they were added, so raising means re-adding the view.
+     */
+    fun raise(window: AppWindow) {
+        if (!window.isShownState || !windows.contains(window)) return
+        if (windows.lastOrNull() === window) return
+        windows.remove(window)
+        windows.add(window)
+        window.bringToFront()
+    }
 }

@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.hardware.input.InputManager
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import io.github.axonex.mifreeform.util.MLog
@@ -19,6 +23,8 @@ object TaskApi {
     const val IME_POLICY_LOCAL = 0
     const val IME_POLICY_FALLBACK = 1
     const val IME_POLICY_HIDE = 2
+
+    private const val WINDOWING_MODE_FULLSCREEN = 1
 
     private fun invoke(service: Any?, name: String, vararg args: Any?): Boolean {
         if (service == null) return false
@@ -98,6 +104,22 @@ object TaskApi {
     fun moveTaskToFront(taskId: Int): Boolean =
         taskId > 0 && invoke(Sys.iatm, "moveTaskToFront", null, "android", taskId, 0, null)
 
+    /** Forces the display container into a single windowing mode (1 = fullscreen). */
+    fun setDisplayWindowingMode(displayId: Int, mode: Int): Boolean =
+        displayId > 0 && invoke(Sys.iwm, "setWindowingMode", displayId, mode)
+
+    /** Makes the task the focused task of its display; keys and IME follow this task. */
+    fun focusTask(taskId: Int): Boolean = taskId > 0 && invoke(Sys.iatm, "setFocusedTask", taskId)
+
+    /** True while the task (as a root task) is still hosted by [displayId]. */
+    fun taskOnDisplay(taskId: Int, displayId: Int): Boolean {
+        if (taskId <= 0) return false
+        for (info in rootTasks(displayId)) {
+            if (this.taskId(info) == taskId) return true
+        }
+        return false
+    }
+
     /** Finds a root task whose top activity belongs to [packageName]. */
     fun findTaskForPackage(packageName: String, userId: Int): Int {
         for (displayId in 0..4) {
@@ -135,7 +157,11 @@ object TaskApi {
         displayId: Int,
         userId: Int
     ): Boolean {
-        val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+        val activityOptions = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+        // Ask for fullscreen explicitly: on Android 17 a task launched onto another display
+        // may otherwise inherit a freeform / desktop windowing mode.
+        Reflect.call(activityOptions, "setLaunchWindowingMode", WINDOWING_MODE_FULLSCREEN)
+        val options = activityOptions.toBundle()
         val intent = Intent().setComponent(component).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
         )
@@ -173,14 +199,60 @@ object TaskApi {
     fun getImePolicy(displayId: Int): Int =
         (invokeFor(Sys.iwm, "getDisplayImePolicy", displayId) as? Int) ?: -1
 
+    private var injectionWarned = false
+
+    /**
+     * Injects one input event, trying the hidden IInputManager proxy first and the public
+     * InputManager service second. Returns false when the platform rejected the event.
+     */
+    private fun dispatchInput(event: InputEvent): Boolean {
+        val iim = Sys.iim
+        if (iim != null) {
+            try {
+                var c: Class<*>? = iim.javaClass
+                while (c != null) {
+                    for (m in c.declaredMethods) {
+                        if (m.name != "injectInputEvent" || m.parameterCount != 2) continue
+                        if (!m.parameterTypes[0].isAssignableFrom(event.javaClass)) continue
+                        m.isAccessible = true
+                        if (m.invoke(iim, event, 0) == true) return true
+                    }
+                    c = c.superclass
+                }
+            } catch (t: Throwable) {
+                MLog.w("IInputManager.injectInputEvent failed: " + (t.cause ?: t))
+            }
+        }
+        // Public InputManager also exposes injectInputEvent(InputEvent, int) as a hidden method.
+        val inputManager = Sys.context?.getSystemService(InputManager::class.java)
+        if (inputManager != null) {
+            try {
+                val m = InputManager::class.java.getMethod(
+                    "injectInputEvent",
+                    InputEvent::class.java,
+                    Int::class.javaPrimitiveType
+                )
+                m.isAccessible = true
+                if (m.invoke(inputManager, event, 0) == true) return true
+            } catch (t: Throwable) {
+                MLog.w("InputManager.injectInputEvent failed: " + (t.cause ?: t))
+            }
+        }
+        if (!injectionWarned) {
+            injectionWarned = true
+            MLog.w("input injection was rejected by the input dispatcher")
+        }
+        return false
+    }
+
     fun injectKey(displayId: Int, keyCode: Int) {
-        val iim = Sys.iim ?: return
-        val now = android.os.SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
         for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             try {
                 val event = KeyEvent(now, now, action, keyCode, 0)
+                event.source = InputDevice.SOURCE_KEYBOARD
                 Reflect.call(event, "setDisplayId", displayId)
-                invoke(iim, "injectInputEvent", event, 0)
+                dispatchInput(event)
             } catch (t: Throwable) {
                 MLog.w("injectKey failed: $t")
             }
@@ -188,11 +260,11 @@ object TaskApi {
     }
 
     fun injectMotion(displayId: Int, event: MotionEvent) {
-        val iim = Sys.iim ?: return
         try {
             val copy = MotionEvent.obtain(event)
+            copy.source = event.source
             Reflect.call(copy, "setDisplayId", displayId)
-            invoke(iim, "injectInputEvent", copy, 0)
+            dispatchInput(copy)
             copy.recycle()
         } catch (t: Throwable) {
             MLog.w("injectMotion failed: $t")

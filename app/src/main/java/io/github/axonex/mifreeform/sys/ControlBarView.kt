@@ -19,6 +19,7 @@ class ControlBarView(context: Context, private val host: Host) : View(context) {
 
     interface Host {
         fun onBarDrag(dx: Float, dy: Float)
+        fun onRaise()
         fun onBack()
         fun onHome()
         fun onRotate()
@@ -58,6 +59,10 @@ class ControlBarView(context: Context, private val host: Host) : View(context) {
     private var longPressed = false
     private var downX = 0f
     private var downY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var lastRawX = 0f
+    private var lastRawY = 0f
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable {
         longPressed = true
@@ -140,6 +145,10 @@ class ControlBarView(context: Context, private val host: Host) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                downRawX = event.rawX
+                downRawY = event.rawY
+                lastRawX = event.rawX
+                lastRawY = event.rawY
                 downIndex = indexAt(event.x, event.y)
                 pressedIndex = downIndex
                 dragging = downIndex < 0
@@ -151,13 +160,25 @@ class ControlBarView(context: Context, private val host: Host) : View(context) {
 
             MotionEvent.ACTION_MOVE -> {
                 if (dragging) {
-                    host.onBarDrag(event.x - downX, event.y - downY)
-                    downX = event.x
-                    downY = event.y
-                } else if (abs(event.x - downX) > 12f * density || abs(event.y - downY) > 12f * density) {
+                    // Drag with screen (raw) coordinates: local coordinates shift as the window
+                    // moves, which used to feed the movement back into itself and made the window
+                    // jitter.
+                    val dx = event.rawX - lastRawX
+                    val dy = event.rawY - lastRawY
+                    if (dx != 0f || dy != 0f) {
+                        host.onBarDrag(dx, dy)
+                        lastRawX = event.rawX
+                        lastRawY = event.rawY
+                    }
+                } else if (abs(event.rawX - downRawX) > 12f * density ||
+                    abs(event.rawY - downRawY) > 12f * density
+                ) {
                     dragging = true
                     pressedIndex = -1
                     handler.removeCallbacks(longPressRunnable)
+                    host.onBarDrag(event.rawX - downRawX, event.rawY - downRawY)
+                    lastRawX = event.rawX
+                    lastRawY = event.rawY
                 }
                 invalidate()
                 return true
@@ -172,6 +193,7 @@ class ControlBarView(context: Context, private val host: Host) : View(context) {
                 downIndex = -1
                 dragging = false
                 invalidate()
+                host.onRaise()
                 return true
             }
 
