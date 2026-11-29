@@ -13,6 +13,8 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -22,9 +24,12 @@ import io.github.axonex.mifreeform.util.Const
 
 class SettingsActivity : Activity() {
 
-    private lateinit var scale: EditText
-    private lateinit var aspect: EditText
-    private lateinit var hideCaption: CheckBox
+    private lateinit var density: EditText
+    private lateinit var width: EditText
+    private lateinit var windowfy: RadioGroup
+    private lateinit var surfaceView: CheckBox
+    private lateinit var imeInWindow: CheckBox
+    private lateinit var recentsBackHome: CheckBox
 
     private val configReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -58,16 +63,20 @@ class SettingsActivity : Activity() {
             setPadding(dp(24), dp(24), dp(24), dp(28))
         }
 
-        root.addView(label(R.string.window_settings))
-        scale = numberField(root, R.string.window_scale, Config.DEFAULT_SCALE_PERCENT)
-        aspect = numberField(root, R.string.aspect_percent, Config.DEFAULT_ASPECT_PERCENT)
+        density = numberField(root, R.string.density, 0)
+        width = numberField(root, R.string.window_width, 55)
 
-        hideCaption = CheckBox(this).apply {
-            text = getString(R.string.hide_system_caption)
-            isChecked = true
-            setPadding(0, dp(12), 0, 0)
+        root.addView(label(R.string.windowfy))
+        windowfy = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        for (textRes in intArrayOf(R.string.windowfy_move, R.string.windowfy_start, R.string.windowfy_auto)) {
+            windowfy.addView(RadioButton(this).apply { text = getString(textRes) })
         }
-        root.addView(hideCaption)
+        windowfy.check(windowfy.getChildAt(0).id)
+        root.addView(windowfy)
+
+        surfaceView = checkBox(root, R.string.use_surface_view)
+        imeInWindow = checkBox(root, R.string.ime_in_window)
+        recentsBackHome = checkBox(root, R.string.recents_back_home)
 
         root.addView(Button(this).apply {
             text = getString(R.string.save)
@@ -83,13 +92,15 @@ class SettingsActivity : Activity() {
 
     private fun save() {
         val config = Config(
-            windowScalePercent = scale.text.toString().toIntOrNull()
+            densityDpi = density.text.toString().toIntOrNull()?.coerceIn(0, 640) ?: 0,
+            flags = Config.DEFAULT_FLAGS,
+            windowfy = windowfy.indexOfChild(findViewById(windowfy.checkedRadioButtonId)).coerceIn(0, 2),
+            surfaceView = surfaceView.isChecked,
+            showImeInWindow = imeInWindow.isChecked,
+            recentsBackHome = recentsBackHome.isChecked,
+            windowScalePercent = width.text.toString().toIntOrNull()
                 ?.coerceIn(Config.MIN_SCALE_PERCENT, Config.MAX_SCALE_PERCENT)
-                ?: Config.DEFAULT_SCALE_PERCENT,
-            aspectPercent = aspect.text.toString().toIntOrNull()
-                ?.coerceIn(Config.MIN_ASPECT_PERCENT, Config.MAX_ASPECT_PERCENT)
-                ?: Config.DEFAULT_ASPECT_PERCENT,
-            hideSystemCaption = hideCaption.isChecked,
+                ?: 55
         )
         StatusClient.send(this, Const.ACTION_UPDATE_CONFIG) {
             it.putExtra(Const.EXTRA_CONFIG, config.toJson())
@@ -98,9 +109,13 @@ class SettingsActivity : Activity() {
     }
 
     private fun fill(config: Config) {
-        scale.setText(config.windowScalePercent.toString())
-        aspect.setText(config.aspectPercent.toString())
-        hideCaption.isChecked = config.hideSystemCaption
+        density.setText(config.densityDpi.toString())
+        width.setText(config.windowScalePercent.toString())
+        val index = config.windowfy.coerceIn(0, 2)
+        windowfy.check(windowfy.getChildAt(index).id)
+        surfaceView.isChecked = config.surfaceView
+        imeInWindow.isChecked = config.showImeInWindow
+        recentsBackHome.isChecked = config.recentsBackHome
     }
 
     private fun numberField(parent: LinearLayout, labelRes: Int, value: Int): EditText {
@@ -111,6 +126,15 @@ class SettingsActivity : Activity() {
         }
         parent.addView(field)
         return field
+    }
+
+    private fun checkBox(parent: LinearLayout, textRes: Int): CheckBox {
+        val box = CheckBox(this).apply {
+            text = getString(textRes)
+            setPadding(0, dp(8), 0, 0)
+        }
+        parent.addView(box)
+        return box
     }
 
     private fun label(textRes: Int): TextView = TextView(this).apply {

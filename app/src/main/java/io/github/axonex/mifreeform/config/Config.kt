@@ -3,56 +3,106 @@ package io.github.axonex.mifreeform.config
 import org.json.JSONObject
 
 /**
- * Module configuration.
- *
- * In the freeform design there is no virtual display any more, so the old density / flags
- * settings are gone. The window is a normal freeform task, and the settings describe how it
- * should be created:
- *
- *  - [windowScalePercent] is the initial window width, as a percentage of the screen width;
- *  - [aspectPercent] is the long edge of the task, as a percentage of the screen long edge.
- *    The short edge always follows the screen, so a value of 80 makes the task shape
- *    (0.8 * long) x (short), exactly like the old virtual display resolution;
- *  - [hideSystemCaption] hides the window decoration drawn by the system shell so the module
- *    can draw its own bars instead.
+ * Persisted module configuration. Stored by system_server in /data/system so that every
+ * window (and the launcher hook) sees the same values.
  */
 data class Config(
-    var windowScalePercent: Int = DEFAULT_SCALE_PERCENT,
-    var aspectPercent: Int = DEFAULT_ASPECT_PERCENT,
-    var hideSystemCaption: Boolean = true,
+    /** Virtual display density in dpi; 0 follows the density of the real display. */
+    var densityDpi: Int = 0,
+    /** DisplayManager.VIRTUAL_DISPLAY_FLAG_* bit mask. */
+    var flags: Int = DEFAULT_FLAGS,
+    var coloredController: Boolean = false,
+    /** 0 = move an existing task, 1 = start a new instance, 2 = automatic. */
+    var windowfy: Int = 0,
+    var surfaceView: Boolean = false,
+    var recentsBackHome: Boolean = false,
+    var showImeInWindow: Boolean = true,
+    /**
+     * Initial window size as a percentage of the real screen width. The window keeps the
+     * screen aspect ratio, so this single value also determines its height.
+     */
+    var windowScalePercent: Int = 55
 ) {
-    fun copyFrom(other: Config) {
-        windowScalePercent = other.windowScalePercent
-        aspectPercent = other.aspectPercent
-        hideSystemCaption = other.hideSystemCaption
-    }
-
     fun toJson(): String = JSONObject().apply {
         put("configVersion", CONFIG_VERSION)
+        put("densityDpi", densityDpi)
+        put("flags", flags)
+        put("coloredController", coloredController)
+        put("windowfy", windowfy)
+        put("surfaceView", surfaceView)
+        put("recentsBackHome", recentsBackHome)
+        put("showImeInWindow", showImeInWindow)
         put("windowScalePercent", windowScalePercent)
-        put("aspectPercent", aspectPercent)
-        put("hideSystemCaption", hideSystemCaption)
     }.toString()
 
-    companion object {
-        const val CONFIG_VERSION = 4
-        const val MIN_SCALE_PERCENT = 20
-        const val MAX_SCALE_PERCENT = 100
-        const val MIN_ASPECT_PERCENT = 50
-        const val MAX_ASPECT_PERCENT = 100
-        const val DEFAULT_SCALE_PERCENT = 55
-        const val DEFAULT_ASPECT_PERCENT = 80
+    fun copyFrom(other: Config) {
+        densityDpi = other.densityDpi
+        flags = other.flags
+        coloredController = other.coloredController
+        windowfy = other.windowfy
+        surfaceView = other.surfaceView
+        recentsBackHome = other.recentsBackHome
+        showImeInWindow = other.showImeInWindow
+        windowScalePercent = other.windowScalePercent
+    }
 
-        fun fromJson(json: String?): Config {
-            val config = Config()
-            if (json.isNullOrBlank()) return config
-            val obj = runCatching { JSONObject(json) }.getOrNull() ?: return config
-            config.windowScalePercent = obj.optInt("windowScalePercent", DEFAULT_SCALE_PERCENT)
-                .coerceIn(MIN_SCALE_PERCENT, MAX_SCALE_PERCENT)
-            config.aspectPercent = obj.optInt("aspectPercent", DEFAULT_ASPECT_PERCENT)
-                .coerceIn(MIN_ASPECT_PERCENT, MAX_ASPECT_PERCENT)
-            config.hideSystemCaption = obj.optBoolean("hideSystemCaption", true)
-            return config
+    companion object {
+        const val CONFIG_VERSION = 3
+
+        /** VirtualDisplayConfig flags used by the first release. */
+        private const val LEGACY_DENSITY_DPI = 200
+        private const val LEGACY_FLAGS = 1668
+
+        private const val FLAG_SECURE = 4
+        private const val FLAG_TRUSTED = 1024
+
+        /**
+         * SECURE | TRUSTED only. Asking the system for status/navigation bar decorations
+         * (VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS, 512) makes Android 17 draw
+         * a navigation bar – and run its desktop/taskbar shell – on top of the window content.
+         */
+        const val DEFAULT_FLAGS = FLAG_SECURE or FLAG_TRUSTED
+
+        const val MIN_SCALE_PERCENT = 15
+        const val MAX_SCALE_PERCENT = 100
+
+        fun fromJson(raw: String?): Config {
+            val c = Config()
+            if (raw.isNullOrEmpty()) return c
+            try {
+                val o = JSONObject(raw)
+                c.densityDpi = o.optInt("densityDpi", c.densityDpi)
+                c.flags = o.optInt("flags", c.flags)
+                c.coloredController = o.optBoolean("coloredController", c.coloredController)
+                c.windowfy = o.optInt("windowfy", c.windowfy)
+                c.surfaceView = o.optBoolean("surfaceView", c.surfaceView)
+                c.recentsBackHome = o.optBoolean("recentsBackHome", c.recentsBackHome)
+                c.showImeInWindow = o.optBoolean("showImeInWindow", c.showImeInWindow)
+                c.windowScalePercent = o.optInt("windowScalePercent", c.windowScalePercent)
+                    .coerceIn(MIN_SCALE_PERCENT, MAX_SCALE_PERCENT)
+                if (o.optInt("configVersion", 1) < CONFIG_VERSION) migrateLegacy(c, o)
+            } catch (t: Throwable) {
+            }
+            return c
+        }
+
+        /**
+         * Version 1 used a 200 dpi display with system decorations enabled. Because the
+         * window itself is measured in real-device pixels, that made the virtual display
+         * roughly twice as wide in dp as the window, so apps laid themselves out like on a
+         * tablet and Android 17 started their desktop/taskbar shell.
+         *
+         * Version 2 had a freely resized window; the screen-aspect scaling model replaced it.
+         */
+        private fun migrateLegacy(c: Config, o: JSONObject) {
+            val version = o.optInt("configVersion", 1)
+            if (version < 2) {
+                if (o.optInt("densityDpi", LEGACY_DENSITY_DPI) == LEGACY_DENSITY_DPI) c.densityDpi = 0
+                if (o.optInt("flags", LEGACY_FLAGS) == LEGACY_FLAGS) c.flags = DEFAULT_FLAGS
+            }
+            if (version < 3) {
+                c.windowScalePercent = 55
+            }
         }
     }
 }
