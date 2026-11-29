@@ -12,15 +12,10 @@
     <string name="status_inactive">模块未激活。请在 libxposed 管理器中启用并重启。</string>
     <string name="status_active">模块已激活（API %1$d，构建 %2$s）</string>
     <string name="status_windows">已打开 %1$d 个窗口</string>
-    <string name="density">屏幕密度（dpi，0 = 跟随系统）</string>
-    <string name="window_width">初始宽度（占屏幕百分比）</string>
-    <string name="windowfy">开窗方式</string>
-    <string name="windowfy_move">移动现有任务</string>
-    <string name="windowfy_start">启动新实例</string>
-    <string name="windowfy_auto">自动</string>
-    <string name="use_surface_view">使用 SurfaceView 替代 TextureView</string>
-    <string name="ime_in_window">输入法保留在小窗内</string>
-    <string name="recents_back_home">从最近任务打开后返回桌面</string>
+    <string name="window_settings">窗口</string>
+    <string name="window_scale">初始宽度（占屏幕百分比）</string>
+    <string name="aspect_percent">长边比例（占屏幕长边百分比）</string>
+    <string name="hide_system_caption">自绘操作栏并隐藏系统标题栏</string>
     <string name="save">保存</string>
     <string name="saved">设置已发送到模块</string>
     <string name="module_offline">Mi-FreeForm 服务未运行，模块是否已启用？</string>

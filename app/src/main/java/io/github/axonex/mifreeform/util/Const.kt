@@ -7,6 +7,7 @@ object Const {
 
     const val LAUNCHER_PKG = "com.android.launcher3"
     const val LAUNCHER_PKG_GOOGLE = "com.google.android.apps.nexuslauncher"
+    const val SYSTEMUI_PKG = "com.android.systemui"
 
     private const val PREFIX = MODULE_PKG + ".action."
 

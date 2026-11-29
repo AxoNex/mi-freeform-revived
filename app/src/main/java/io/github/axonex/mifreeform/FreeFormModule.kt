@@ -4,6 +4,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import io.github.axonex.mifreeform.hook.HookLauncher
 import io.github.axonex.mifreeform.hook.HookSystem
+import io.github.axonex.mifreeform.hook.HookSystemUi
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
 
@@ -27,11 +28,18 @@ class FreeFormModule : XposedModule() {
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         val packageName = param.packageName
-        if (packageName != Const.LAUNCHER_PKG && packageName != Const.LAUNCHER_PKG_GOOGLE) return
-        try {
-            HookLauncher.install(this, param.defaultClassLoader)
-        } catch (t: Throwable) {
-            MLog.e("failed to install launcher hooks in $packageName", t)
+        when (packageName) {
+            Const.LAUNCHER_PKG, Const.LAUNCHER_PKG_GOOGLE -> try {
+                HookLauncher.install(this, param.defaultClassLoader)
+            } catch (t: Throwable) {
+                MLog.e("failed to install launcher hooks in $packageName", t)
+            }
+
+            Const.SYSTEMUI_PKG -> try {
+                HookSystemUi.install(this, param.defaultClassLoader)
+            } catch (t: Throwable) {
+                MLog.e("failed to install SystemUI hooks in $packageName", t)
+            }
         }
     }
 }

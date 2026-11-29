@@ -12,15 +12,10 @@
     <string name="status_inactive">模組未啟用。請在 libxposed 管理員中啟用並重新開機。</string>
     <string name="status_active">模組已啟用（API %1$d，建置 %2$s）</string>
     <string name="status_windows">已開啟 %1$d 個視窗</string>
-    <string name="density">螢幕密度（dpi，0 = 跟隨系統）</string>
-    <string name="window_width">初始寬度（螢幕百分比）</string>
-    <string name="windowfy">開窗方式</string>
-    <string name="windowfy_move">移動現有工作</string>
-    <string name="windowfy_start">啟動新執行個體</string>
-    <string name="windowfy_auto">自動</string>
-    <string name="use_surface_view">使用 SurfaceView 取代 TextureView</string>
-    <string name="ime_in_window">輸入法保留在子母畫面內</string>
-    <string name="recents_back_home">從最近使用的工作開啟後返回桌面</string>
+    <string name="window_settings">視窗</string>
+    <string name="window_scale">初始寬度（螢幕百分比）</string>
+    <string name="aspect_percent">長邊比例（螢幕長邊百分比）</string>
+    <string name="hide_system_caption">自行繪製操作列並隱藏系統標題列</string>
     <string name="save">儲存</string>
     <string name="saved">設定已傳送到模組</string>
     <string name="module_offline">Mi-FreeForm 服務未執行，模組是否已啟用？</string>

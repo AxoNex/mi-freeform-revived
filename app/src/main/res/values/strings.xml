@@ -12,15 +12,10 @@
     <string name="status_inactive">Module is not active. Enable it in the libxposed manager and reboot.</string>
     <string name="status_active">Module active (API %1$d, build %2$s)</string>
     <string name="status_windows">%1$d window(s) open</string>
-    <string name="density">Density (dpi, 0 = follow system)</string>
-    <string name="window_width">Initial width (% of screen)</string>
-    <string name="windowfy">Windowfy mode</string>
-    <string name="windowfy_move">Move existing task</string>
-    <string name="windowfy_start">Start a new instance</string>
-    <string name="windowfy_auto">Automatic</string>
-    <string name="use_surface_view">Use SurfaceView instead of TextureView</string>
-    <string name="ime_in_window">Keep input method inside the window</string>
-    <string name="recents_back_home">Go back to home after opening from Recents</string>
+    <string name="window_settings">Window</string>
+    <string name="window_scale">Initial width (% of the screen)</string>
+    <string name="aspect_percent">Long edge (% of the screen long edge)</string>
+    <string name="hide_system_caption">Draw my own bars and hide the system title bar</string>
     <string name="save">Save</string>
     <string name="saved">Settings sent to the module</string>
     <string name="module_offline">Mi-FreeForm service is not running. Is the module enabled?</string>

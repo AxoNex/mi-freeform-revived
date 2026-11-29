@@ -11,4 +11,5 @@ captures/
 
 .kotlin/
 *.log
+.build-env/
 
