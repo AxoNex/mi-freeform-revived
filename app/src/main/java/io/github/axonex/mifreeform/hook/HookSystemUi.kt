@@ -1,16 +1,11 @@
 package io.github.axonex.mifreeform.hook
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import io.github.libxposed.api.XposedModule
-import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
+import io.github.axonex.mifreeform.util.ModuleHolder
 import io.github.axonex.mifreeform.util.Reflect
 
 /**
@@ -30,11 +25,7 @@ object HookSystemUi {
 
     private var installed = false
 
-    @Volatile
-    private var backDisplay = 0
-
-    @Volatile
-    private var receiverReady = false
+    private var lastLoggedDisplay = -1
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
         if (installed) return
@@ -102,54 +93,17 @@ object HookSystemUi {
     }
 
     /**
-     * Registers the state receiver on first use. The shell may load long before the module can
-     * reach an application context, so registration is deferred to the first gesture.
+     * Reads the display that currently owns the back action. system_server stores it in the
+     * framework's remote preferences, which this process shares, so no context, receiver or
+     * broadcast delivery is involved.
      */
     private fun currentBackDisplay(): Int {
-        if (receiverReady) return backDisplay
-        try {
-            val context = applicationContext()
-            if (context != null) {
-                val filter = IntentFilter(Const.ACTION_BACK_STATE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-                } else {
-                    @Suppress("DEPRECATION")
-                    context.registerReceiver(receiver, filter)
-                }
-                receiverReady = true
-                MLog.i("observing back state broadcasts")
-                // Ask system_server for the current owner; the first gesture may already own it.
-                context.sendBroadcast(Intent(Const.ACTION_GET_BACK_STATE))
-            }
-        } catch (t: Throwable) {
-            MLog.w("failed to observe back state: $t")
+        val display = ModuleHolder.getBackDisplay()
+        if (display != lastLoggedDisplay) {
+            lastLoggedDisplay = display
+            MLog.i("back state: display $display")
         }
-        return backDisplay
-    }
-
-    private fun applicationContext(): Context? {
-        val activityThread = Reflect.cls("android.app.ActivityThread") ?: return null
-        val app = Reflect.callStatic(activityThread, "currentApplication") as? Context
-        if (app != null) return app
-        val thread = Reflect.callStatic(activityThread, "currentActivityThread") ?: return null
-        return Reflect.call(thread, "getApplication") as? Context
-    }
-
-    private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != Const.ACTION_BACK_STATE) return
-            backDisplay = intent.getIntExtra(Const.EXTRA_DISPLAY, 0)
-            // Let system_server know the SystemUI hook is alive; it logs this once.
-            try {
-                context?.sendBroadcast(
-                    Intent(Const.ACTION_BACK_PING)
-                        .setPackage(Const.MODULE_PKG)
-                        .putExtra(Const.EXTRA_DISPLAY, backDisplay)
-                )
-            } catch (_: Throwable) {
-            }
-        }
+        return display
     }
 
     /**

@@ -11,17 +11,14 @@ object Const {
 
     private const val PREFIX = MODULE_PKG + ".action."
 
+    /** Group name of the shared remote preferences and the key inside it. */
+    const val REMOTE_PREFS = "mff-state"
+    const val KEY_BACK_DISPLAY = "back_display"
+
     /**
      * Display that currently owns the system back action, published by system_server and read
      * by the SystemUI hook before a back gesture is handed to ActivityTaskManager.
      */
-    const val ACTION_BACK_STATE = PREFIX + "BACK_STATE"
-    const val ACTION_GET_BACK_STATE = PREFIX + "GET_BACK_STATE"
-
-    /** Sent back by the SystemUI hook so system_server can tell whether the hook is alive. */
-    const val ACTION_BACK_PING = PREFIX + "BACK_PING"
-
-
     /** Sent by the launcher entry (Recents task menu) or by the module UI. */
     const val ACTION_OPEN_IN_FREEFORM = PREFIX + "OPEN_IN_FREEFORM"
     const val ACTION_CREATE_WINDOW = PREFIX + "CREATE_WINDOW"
@@ -40,7 +37,6 @@ object Const {
     const val EXTRA_BUILD_TIME = "build_time"
     const val EXTRA_OPEN_COUNT = "open_count"
     const val EXTRA_ACTIVE = "active"
-    const val EXTRA_DISPLAY = "display"
 
     val RECEIVER_ACTIONS = arrayOf(
         ACTION_OPEN_IN_FREEFORM,
@@ -49,9 +45,7 @@ object Const {
         ACTION_RESET_ALL,
         ACTION_GET_STATE,
         ACTION_UPDATE_CONFIG,
-        ACTION_OPEN_APP_LIST,
-        ACTION_GET_BACK_STATE,
-        ACTION_BACK_PING
+        ACTION_OPEN_APP_LIST
     )
 
     fun isModuleAction(action: String?): Boolean =

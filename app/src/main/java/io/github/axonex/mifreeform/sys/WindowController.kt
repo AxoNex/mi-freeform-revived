@@ -14,6 +14,7 @@ import io.github.axonex.mifreeform.config.Config
 import io.github.axonex.mifreeform.config.ConfigStore
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
+import io.github.axonex.mifreeform.util.ModuleHolder
 
 /**
  * system_server side entry point: receives requests from the module UI and from the
@@ -30,7 +31,6 @@ object WindowController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var started = false
     private var lastRequestTaskId = -1
-    private var systemUiSeen = false
 
     @Volatile
     private var lastTouched: AppWindow? = null
@@ -116,31 +116,16 @@ object WindowController {
     }
 
     /**
-     * Publishes the display that owns the system back action to the SystemUI hook. Only changes
-     * are broadcast, plus explicit requests from a freshly (re)started SystemUI.
+     * Publishes the display that owns the system back action. The value travels through the
+     * framework's remote preferences, which every process of the module can read, so the
+     * SystemUI hook needs no context, no receiver and no broadcast delivery to work.
      */
-    /** Called by the SystemUI hook through a broadcast; proves SystemUI actually loaded us. */
-    private fun onBackPing(intent: Intent) {
-        if (systemUiSeen) return
-        systemUiSeen = true
-        MLog.i("SystemUI back hook is alive (back display = " +
-            intent.getIntExtra(Const.EXTRA_DISPLAY, 0) + ")")
-    }
-
     private fun publishBackDisplay(force: Boolean = false) {
         val display = backDisplay()
         if (!force && display == lastPublishedDisplay) return
         lastPublishedDisplay = display
-        val context = Sys.context ?: return
-        val intent = Intent(Const.ACTION_BACK_STATE).apply {
-            setPackage(Const.SYSTEMUI_PKG)
-            putExtra(Const.EXTRA_DISPLAY, display)
-        }
-        try {
-            context.sendBroadcast(intent)
-        } catch (t: Throwable) {
-            MLog.w("back state broadcast failed: $t")
-        }
+        ModuleHolder.setBackDisplay(display)
+        MLog.i("published back display $display")
     }
 
     /** Keeps the published back display from going stale when nothing touches a window. */
@@ -200,8 +185,6 @@ object WindowController {
                     Const.ACTION_GET_STATE -> replyState()
                     Const.ACTION_UPDATE_CONFIG -> updateConfig(i)
                     Const.ACTION_OPEN_APP_LIST -> openAppList()
-                    Const.ACTION_GET_BACK_STATE -> publishBackDisplay(true)
-                    Const.ACTION_BACK_PING -> onBackPing(i)
                 }
             } catch (t: Throwable) {
                 MLog.e("failed handling " + i.action, t)

@@ -120,7 +120,7 @@ class AppWindow(
 
     /** Gives the hosted task the input focus on its own display. */
     fun requestFocus() {
-        if (!shown || taskId <= 0) return
+        if (!shown || taskId <= 0 || displayId <= 0) return
         if (windowFocused) return
         val ok = TaskApi.focusTask(taskId)
         if (ok) MLog.i("focused task $taskId on display $displayId") else MLog.w("setFocusedTask($taskId) was rejected")
