@@ -26,7 +26,6 @@ class SettingsActivity : Activity() {
 
     private lateinit var density: EditText
     private lateinit var width: EditText
-    private lateinit var height: EditText
     private lateinit var windowfy: RadioGroup
     private lateinit var surfaceView: CheckBox
     private lateinit var imeInWindow: CheckBox
@@ -65,8 +64,7 @@ class SettingsActivity : Activity() {
         }
 
         density = numberField(root, R.string.density, 0)
-        width = numberField(root, R.string.window_width, 260)
-        height = numberField(root, R.string.window_height, 360)
+        width = numberField(root, R.string.window_width, 55)
 
         root.addView(label(R.string.windowfy))
         windowfy = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
@@ -100,8 +98,9 @@ class SettingsActivity : Activity() {
             surfaceView = surfaceView.isChecked,
             showImeInWindow = imeInWindow.isChecked,
             recentsBackHome = recentsBackHome.isChecked,
-            defaultWindowWidth = width.text.toString().toIntOrNull()?.coerceIn(120, 2000) ?: 260,
-            defaultWindowHeight = height.text.toString().toIntOrNull()?.coerceIn(160, 2000) ?: 360
+            windowScalePercent = width.text.toString().toIntOrNull()
+                ?.coerceIn(Config.MIN_SCALE_PERCENT, Config.MAX_SCALE_PERCENT)
+                ?: 55
         )
         StatusClient.send(this, Const.ACTION_UPDATE_CONFIG) {
             it.putExtra(Const.EXTRA_CONFIG, config.toJson())
@@ -111,8 +110,7 @@ class SettingsActivity : Activity() {
 
     private fun fill(config: Config) {
         density.setText(config.densityDpi.toString())
-        width.setText(config.defaultWindowWidth.toString())
-        height.setText(config.defaultWindowHeight.toString())
+        width.setText(config.windowScalePercent.toString())
         val index = config.windowfy.coerceIn(0, 2)
         windowfy.check(windowfy.getChildAt(index).id)
         surfaceView.isChecked = config.surfaceView

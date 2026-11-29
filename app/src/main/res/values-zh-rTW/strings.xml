@@ -13,8 +13,7 @@
     <string name="status_active">模組已啟用（API %1$d，建置 %2$s）</string>
     <string name="status_windows">已開啟 %1$d 個視窗</string>
     <string name="density">螢幕密度（dpi，0 = 跟隨系統）</string>
-    <string name="window_width">預設寬度（dp）</string>
-    <string name="window_height">預設高度（dp）</string>
+    <string name="window_width">初始寬度（螢幕百分比）</string>
     <string name="windowfy">開窗方式</string>
     <string name="windowfy_move">移動現有工作</string>
     <string name="windowfy_start">啟動新執行個體</string>

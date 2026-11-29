@@ -10,18 +10,20 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import kotlin.math.max
 
 /**
- * Content view of a floating window. Hosts the surface that backs the virtual display,
- * the control bar and the bottom-right resize grip.
+ * Content view of a floating window. The virtual display always renders at the full screen
+ * resolution; this view only scales that picture down to the window size, so resizing is just a
+ * layout change and never waits for the app to relayout.
  */
 class FreeFormView(
     context: Context,
     useSurfaceView: Boolean,
     private val host: ControlBarView.Host,
+    private val displayWidth: Int,
+    private val displayHeight: Int,
     private val onSurfaceReady: (Surface) -> Unit,
     private val onForwardTouch: (MotionEvent) -> Unit,
     private val onResizeRequest: (Int, Int) -> Unit
@@ -112,12 +114,12 @@ class FreeFormView(
         val tv = TextureView(context)
         tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                if (contentW > 0 && contentH > 0) st.setDefaultBufferSize(contentW, contentH)
+                st.setDefaultBufferSize(displayWidth, displayHeight)
                 onSurfaceReady(Surface(st))
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                if (contentW > 0 && contentH > 0) st.setDefaultBufferSize(contentW, contentH)
+                st.setDefaultBufferSize(displayWidth, displayHeight)
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
@@ -132,11 +134,11 @@ class FreeFormView(
         val sv = SurfaceView(context)
         sv.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
+                holder.setFixedSize(displayWidth, displayHeight)
                 onSurfaceReady(holder.surface)
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-
             override fun surfaceDestroyed(holder: SurfaceHolder) {}
         })
         surfaceView = sv
@@ -146,11 +148,6 @@ class FreeFormView(
     fun setContentSize(width: Int, height: Int) {
         contentW = max(1, width)
         contentH = max(1, height)
-        try {
-            textureView?.surfaceTexture?.setDefaultBufferSize(contentW, contentH)
-            surfaceView?.holder?.setFixedSize(contentW, contentH)
-        } catch (t: Throwable) {
-        }
         requestLayout()
     }
 
@@ -161,7 +158,7 @@ class FreeFormView(
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val barHeight = barHeightPx()
-        val contentH = max(0, height - barHeight)
+        val contentHeight = max(0, height - barHeight)
 
         bar.measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
@@ -169,7 +166,7 @@ class FreeFormView(
         )
         preview.measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(contentH, MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec(contentHeight, MeasureSpec.EXACTLY)
         )
         grip.measure(
             MeasureSpec.makeMeasureSpec(handleSize.toInt(), MeasureSpec.EXACTLY),
@@ -182,10 +179,10 @@ class FreeFormView(
         val width = r - l
         val height = b - t
         val barHeight = barHeightPx()
-        val contentH = max(0, height - barHeight)
-        preview.layout(0, 0, width, contentH)
-        bar.layout(0, contentH, width, height)
+        val contentHeight = max(0, height - barHeight)
+        preview.layout(0, 0, width, contentHeight)
+        bar.layout(0, contentHeight, width, height)
         val hs = handleSize.toInt()
-        grip.layout(width - hs, contentH - hs, width, contentH)
+        grip.layout(width - hs, contentHeight - hs, width, contentHeight)
     }
 }

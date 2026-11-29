@@ -17,8 +17,11 @@ data class Config(
     var surfaceView: Boolean = false,
     var recentsBackHome: Boolean = false,
     var showImeInWindow: Boolean = true,
-    var defaultWindowWidth: Int = 260,
-    var defaultWindowHeight: Int = 360
+    /**
+     * Initial window size as a percentage of the real screen width. The window keeps the
+     * screen aspect ratio, so this single value also determines its height.
+     */
+    var windowScalePercent: Int = 55
 ) {
     fun toJson(): String = JSONObject().apply {
         put("configVersion", CONFIG_VERSION)
@@ -29,8 +32,7 @@ data class Config(
         put("surfaceView", surfaceView)
         put("recentsBackHome", recentsBackHome)
         put("showImeInWindow", showImeInWindow)
-        put("defaultWindowWidth", defaultWindowWidth)
-        put("defaultWindowHeight", defaultWindowHeight)
+        put("windowScalePercent", windowScalePercent)
     }.toString()
 
     fun copyFrom(other: Config) {
@@ -41,12 +43,11 @@ data class Config(
         surfaceView = other.surfaceView
         recentsBackHome = other.recentsBackHome
         showImeInWindow = other.showImeInWindow
-        defaultWindowWidth = other.defaultWindowWidth
-        defaultWindowHeight = other.defaultWindowHeight
+        windowScalePercent = other.windowScalePercent
     }
 
     companion object {
-        const val CONFIG_VERSION = 2
+        const val CONFIG_VERSION = 3
 
         /** VirtualDisplayConfig flags used by the first release. */
         private const val LEGACY_DENSITY_DPI = 200
@@ -62,6 +63,9 @@ data class Config(
          */
         const val DEFAULT_FLAGS = FLAG_SECURE or FLAG_TRUSTED
 
+        const val MIN_SCALE_PERCENT = 15
+        const val MAX_SCALE_PERCENT = 100
+
         fun fromJson(raw: String?): Config {
             val c = Config()
             if (raw.isNullOrEmpty()) return c
@@ -74,8 +78,8 @@ data class Config(
                 c.surfaceView = o.optBoolean("surfaceView", c.surfaceView)
                 c.recentsBackHome = o.optBoolean("recentsBackHome", c.recentsBackHome)
                 c.showImeInWindow = o.optBoolean("showImeInWindow", c.showImeInWindow)
-                c.defaultWindowWidth = o.optInt("defaultWindowWidth", c.defaultWindowWidth)
-                c.defaultWindowHeight = o.optInt("defaultWindowHeight", c.defaultWindowHeight)
+                c.windowScalePercent = o.optInt("windowScalePercent", c.windowScalePercent)
+                    .coerceIn(MIN_SCALE_PERCENT, MAX_SCALE_PERCENT)
                 if (o.optInt("configVersion", 1) < CONFIG_VERSION) migrateLegacy(c, o)
             } catch (t: Throwable) {
             }
@@ -87,10 +91,18 @@ data class Config(
          * window itself is measured in real-device pixels, that made the virtual display
          * roughly twice as wide in dp as the window, so apps laid themselves out like on a
          * tablet and Android 17 started their desktop/taskbar shell.
+         *
+         * Version 2 had a freely resized window; the screen-aspect scaling model replaced it.
          */
         private fun migrateLegacy(c: Config, o: JSONObject) {
-            if (o.optInt("densityDpi", LEGACY_DENSITY_DPI) == LEGACY_DENSITY_DPI) c.densityDpi = 0
-            if (o.optInt("flags", LEGACY_FLAGS) == LEGACY_FLAGS) c.flags = DEFAULT_FLAGS
+            val version = o.optInt("configVersion", 1)
+            if (version < 2) {
+                if (o.optInt("densityDpi", LEGACY_DENSITY_DPI) == LEGACY_DENSITY_DPI) c.densityDpi = 0
+                if (o.optInt("flags", LEGACY_FLAGS) == LEGACY_FLAGS) c.flags = DEFAULT_FLAGS
+            }
+            if (version < 3) {
+                c.windowScalePercent = 55
+            }
         }
     }
 }

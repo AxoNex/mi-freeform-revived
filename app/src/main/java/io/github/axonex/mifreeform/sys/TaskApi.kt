@@ -259,15 +259,40 @@ object TaskApi {
         }
     }
 
-    fun injectMotion(displayId: Int, event: MotionEvent) {
+    fun injectMotion(displayId: Int, event: MotionEvent, scale: Float) {
         try {
             val copy = MotionEvent.obtain(event)
             copy.source = event.source
+            if (scale != 1f) {
+                val matrix = android.graphics.Matrix()
+                matrix.setScale(scale, scale)
+                copy.transform(matrix)
+            }
             Reflect.call(copy, "setDisplayId", displayId)
             dispatchInput(copy)
             copy.recycle()
         } catch (t: Throwable) {
             MLog.w("injectMotion failed: $t")
+        }
+    }
+
+    /**
+     * Launches the home screen on [displayId]. The window uses this for its home button because
+     * a plain HOME key press is not guaranteed to reach the virtual display's focused task.
+     */
+    fun startHomeOnDisplay(context: Context, displayId: Int, userId: Int): Boolean {
+        if (displayId < 0) return false
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val activityOptions = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+            Reflect.call(activityOptions, "setLaunchWindowingMode", WINDOWING_MODE_FULLSCREEN)
+            userContext(context, userId).startActivity(intent, activityOptions.toBundle())
+            MLog.i("home launched on display $displayId")
+            true
+        } catch (t: Throwable) {
+            MLog.w("startHomeOnDisplay failed: " + (t.cause ?: t))
+            false
         }
     }
 

@@ -15,11 +15,15 @@ working.
 * **Entry point in Recents** – open Recents, tap the ⋮ menu on any app card and choose
   “Open in window” (“以小窗打开” / “以子母畫面開啟”). Nothing else in the launcher is hooked.
 * Up to 8 independent floating windows at the same time.
-* Drag the title bar to move a window, drag the bottom-right grip to resize it.
+* The virtual display always renders at the real screen resolution, so apps lay themselves out
+  exactly as they do full-screen; the window scales that picture down and keeps the screen
+  aspect ratio. Resizing is instant and never waits for the app to relayout.
+* Drag the nine-dot handle on the left of the control bar to move a window; drag the
+  bottom-right grip to change its size.
 * Tap any window to bring it to the front.
-* Title-bar controls: back, home, rotate, fullscreen, toggle IME policy, close.
-* Long-press the close button to open the app picker; long-press the title bar to lock the
-  current rotation.
+* Control bar: back, home, fullscreen (zoom to the whole screen), toggle IME policy, close.
+  The controls live in a horizontal scroller so every button stays reachable in narrow windows.
+* Long-press the close button to open the app picker.
 * Window contents are user scoped; title/icon follow the top task.
 * UI strings in English, Simplified Chinese and Traditional Chinese.
 * Launcher UI to list installed apps, send the current top task to a window, close all windows
@@ -74,14 +78,20 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
 | `showImeInWindow` | true | set the display IME policy to `LOCAL` |
-| `defaultWindowWidth` / `defaultWindowHeight` | 260 / 360 | initial window size in dp |
+| `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the screen aspect ratio |
 
 ## Limitations
 
 * The Recents entry only exists on launchers that build their task menu through
   `TaskOverlayFactory` (LineageOS 24 / Android 17 Launcher3 does).
-* “Fullscreen” moves the app back to the default display and closes its floating window; it is
-  not an in-place zoom of the overlay.
+* “Fullscreen” zooms the floating window to the full screen; the task stays on its virtual
+  display. Closing the window (or hitting back from the window controls) moves the task back to
+  the default display.
+* The window keeps the screen aspect ratio, so there is no in-place rotation button; rotating
+  the device rotates the window with it.
+* The IME button only has a visible effect while a text field inside the window has focus: it
+  switches the display IME policy between `LOCAL` (keyboard inside the window) and
+  `FALLBACK_DISPLAY` (keyboard on the main display).
 * The virtual display is pinned to fullscreen (`IWindowManager#setWindowingMode`) so apps never
   fall back to the Android 17 desktop/taskbar shell inside a window.
 * Android 17 changes the argument lists of several hidden interfaces; all calls degrade to a

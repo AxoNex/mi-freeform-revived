@@ -13,8 +13,7 @@
     <string name="status_active">模块已激活（API %1$d，构建 %2$s）</string>
     <string name="status_windows">已打开 %1$d 个窗口</string>
     <string name="density">屏幕密度（dpi，0 = 跟随系统）</string>
-    <string name="window_width">默认宽度（dp）</string>
-    <string name="window_height">默认高度（dp）</string>
+    <string name="window_width">初始宽度（占屏幕百分比）</string>
     <string name="windowfy">开窗方式</string>
     <string name="windowfy_move">移动现有任务</string>
     <string name="windowfy_start">启动新实例</string>
