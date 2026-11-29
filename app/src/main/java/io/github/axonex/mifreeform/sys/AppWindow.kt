@@ -52,6 +52,11 @@ class AppWindow(
     private var topComponent: ComponentName? = cmd.component
     private var trackedPackage: String? = cmd.component?.packageName
     private var shown = false
+
+    /** Whether the hosted task currently owns the input focus on its display. */
+    @Volatile
+    var windowFocused = false
+        private set
     private var missedPolls = 0
     private var graceUntil = 0L
     private var lastOrientationChange = 0L
@@ -236,9 +241,12 @@ class AppWindow(
         lockRotation()
         TaskApi.setDisplayWindowingMode(displayId, WINDOWING_MODE_FULLSCREEN)
         MLog.i("virtual display $displayId ${displayW}x$displayH @$densityDpi")
+        // Keep the IME away until the user actually touches the window: asking for a local IME
+        // while the display has no task yet makes the keyboard process restart on a display it
+        // cannot attach to yet.
         TaskApi.setImePolicy(
             displayId,
-            if (config.showImeInWindow) TaskApi.IME_POLICY_LOCAL else TaskApi.IME_POLICY_FALLBACK
+            if (config.showImeInWindow) TaskApi.IME_POLICY_HIDE else TaskApi.IME_POLICY_FALLBACK
         )
         startTask()
         handler.post(pollTask)
@@ -331,8 +339,12 @@ class AppWindow(
         if (topPkg != null) trackedPackage = topPkg
         userId = TaskApi.userId(info)
         if (topComp != null) topComponent = topComp
-        if (id > 0 && !Reflect.boolField(info, "isFocused", true)) {
-            TaskApi.focusTask(id)
+        // Never steal the focus back from another display: a window only receives back actions
+        // while the user is interacting with it, so the focus state is observed, not forced.
+        val focused = id > 0 && Reflect.boolField(info, "isFocused", false)
+        if (focused != windowFocused) {
+            windowFocused = focused
+            WindowController.onWindowFocusChanged(this, focused)
         }
     }
 
@@ -359,6 +371,12 @@ class AppWindow(
             return
         }
         orientating = true
+        // The display is resized, which sends a configuration change to everything running on
+        // it. Detach the IME first: a keyboard that receives a configuration change while its
+        // window is being replaced throws while updating the navigation bar colour.
+        val imeLocal = config.showImeInWindow && displayId > 0 &&
+            TaskApi.getImePolicy(displayId) == TaskApi.IME_POLICY_LOCAL
+        if (imeLocal) TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_HIDE)
         try {
             landscape = targetLandscape
             computeDisplaySize()
@@ -374,6 +392,13 @@ class AppWindow(
             MLog.w("orientation change failed: $t")
         } finally {
             orientating = false
+            if (imeLocal) {
+                handler.postDelayed({
+                    if (shown && displayId > 0) {
+                        TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
+                    }
+                }, 300L)
+            }
         }
     }
 
@@ -433,6 +458,7 @@ class AppWindow(
         if (!shown && displayId < 0) return
         MLog.i("closing window: display=$displayId task=$taskId moveTaskBack=$moveTaskBack")
         shown = false
+        windowFocused = false
         handler.removeCallbacks(pollTask)
         animator?.cancel()
         animator = null

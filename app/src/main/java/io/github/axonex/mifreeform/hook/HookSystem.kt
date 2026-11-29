@@ -102,7 +102,8 @@ object HookSystem {
                         val displayId = target.windowDisplayId
                         val eventDisplayId = (Reflect.call(event, "getDisplayId") as? Int) ?: -1
                         if (eventDisplayId != displayId) {
-                            target.requestFocus()
+                            // backTarget() already guarantees the window is focused; do not make
+                            // another focus transition while the key is being injected.
                             Reflect.call(event, "setDisplayId", displayId)
                             var changed = ((Reflect.call(event, "getDisplayId") as? Int) ?: -1) == displayId
                             if (!changed) {

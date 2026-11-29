@@ -50,11 +50,22 @@ object WindowController {
     private fun focus(window: AppWindow) {
         window.requestFocus()
         if (!ConfigStore.current.showImeInWindow) return
-        for (w in snapshot()) {
-            TaskApi.setImePolicy(
-                w.windowDisplayId,
-                if (w === window) TaskApi.IME_POLICY_LOCAL else TaskApi.IME_POLICY_FALLBACK
-            )
+        val displayId = window.windowDisplayId
+        if (displayId > 0 && TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL) {
+            TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
+        }
+    }
+
+    /**
+     * Called by [AppWindow] when its task gains or loses the input focus. Only a focused window
+     * owns the system back action, so that back still reaches the app on the main display as soon
+     * as the user switches to it.
+     */
+    fun onWindowFocusChanged(window: AppWindow, focused: Boolean) {
+        if (focused) {
+            lastTouched = window
+        } else if (lastTouched === window) {
+            lastTouched = null
         }
     }
 
@@ -66,8 +77,9 @@ object WindowController {
      */
     fun backTarget(): AppWindow? {
         val touched = lastTouched
-        if (touched != null && touched.isShownState && touched.windowDisplayId > 0) return touched
-        return snapshot().lastOrNull { it.isShownState && it.windowDisplayId > 0 }
+        if (touched == null) return null
+        if (!touched.isShownState || !touched.windowFocused || touched.windowDisplayId <= 0) return null
+        return touched
     }
 
     /** Copy of the window list; hooks read it from binder threads. */
