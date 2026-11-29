@@ -111,30 +111,42 @@ object HookSystemUi {
     }
 
     private fun settingsBackDisplay(): Int {
-        cachedResolver?.let { return readGlobal(it) }
+        cachedResolver?.let { resolver ->
+            val value = readGlobal(resolver)
+            if (value != null) return value
+            cachedResolver = null
+        }
         val threadClass = Reflect.cls("android.app.ActivityThread")
         val thread = threadClass?.let { Reflect.callStatic(it, "currentActivityThread") }
+        // SystemUI runs under its own uid, so the resolver has to come from its own package
+        // context: the "android" package context is rejected with
+        // "Package android does not belong to <systemui uid>" when reading settings.
         val contexts = listOfNotNull(
+            thread?.let {
+                val application = Reflect.call(it, "getApplication")
+                (application as? Context) ?: (application as? android.app.Application)?.applicationContext
+            },
             thread?.let { Reflect.call(it, "getSystemUiContext") as? Context },
-            thread?.let { Reflect.call(it, "getSystemContext") as? Context },
             threadClass?.let { Reflect.callStatic(it, "currentApplication") as? Context }
         )
         for (context in contexts) {
             val resolver = context.contentResolver ?: continue
-            cachedResolver = resolver
-            return readGlobal(resolver)
+            val value = readGlobal(resolver)
+            if (value != null) {
+                cachedResolver = resolver
+                return value
+            }
         }
         MLog.w("no context available to read the back state")
         return 0
     }
 
-    private fun readGlobal(resolver: android.content.ContentResolver): Int {
+    private fun readGlobal(resolver: android.content.ContentResolver): Int? {
         return try {
             Settings.Global.getInt(resolver, Const.BACK_STATE_SETTING, 0)
         } catch (t: Throwable) {
             MLog.w("failed to read the back state setting: $t")
-            cachedResolver = null
-            0
+            null
         }
     }
 

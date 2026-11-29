@@ -123,7 +123,34 @@ class AppWindow(
         if (!shown || taskId <= 0 || displayId <= 0) return
         if (windowFocused) return
         val ok = TaskApi.focusTask(taskId)
-        if (ok) MLog.i("focused task $taskId on display $displayId") else MLog.w("setFocusedTask($taskId) was rejected")
+        if (ok) {
+            MLog.i("focused task $taskId on display $displayId")
+            // Moving the task is the moment it gains the input focus; this is the earliest
+            // point at which the IME can be handed to the display without being moved twice.
+            localizeIme()
+        } else {
+            MLog.w("setFocusedTask($taskId) was rejected")
+        }
+    }
+
+    /**
+     * Moves the IME onto this window's display once, after the task actually lives there and the
+     * display configuration has settled. Doing it during display creation makes the keyboard
+     * restart on a display it cannot attach to yet, which is what crashed IMEs before.
+     */
+    private fun localizeIme() {
+        if (!config.showImeInWindow || imeLocalized || !shown) return
+        val target = displayId
+        if (target <= 0) return
+        imeLocalized = true
+        handler.postDelayed({
+            if (shown && displayId == target) {
+                val display = dm.getDisplay(target)
+                MLog.i("ime: display $target state=${display?.state} rotation=${display?.rotation}")
+                TaskApi.setImePolicy(target, TaskApi.IME_POLICY_LOCAL)
+                MLog.i("ime policy LOCAL on display $target")
+            }
+        }, 1000L)
     }
     val isShownState: Boolean get() = shown
 
@@ -381,22 +408,11 @@ class AppWindow(
             windowFocused = focused
             WindowController.onWindowFocusChanged(this, focused)
         }
-        // Move the IME here only once the task both lives on this display and owns its input
-        // focus, and only after the display configuration has settled: moving it any earlier
-        // makes the keyboard restart on a display it cannot attach to and crash.
-        if (config.showImeInWindow && !imeLocalized && focused && displayId > 0 &&
+        // The task may already own the input focus without passing through requestFocus().
+        if (focused && !imeLocalized && displayId > 0 &&
             TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL
         ) {
-            imeLocalized = true
-            val target = displayId
-            handler.postDelayed({
-                if (shown && displayId == target) {
-                    val display = dm.getDisplay(target)
-                    MLog.i("ime: display $target state=${display?.state} rotation=${display?.rotation}")
-                    TaskApi.setImePolicy(target, TaskApi.IME_POLICY_LOCAL)
-                    MLog.i("ime policy LOCAL on display $target")
-                }
-            }, 1000L)
+            localizeIme()
         }
     }
 
