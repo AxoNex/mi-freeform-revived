@@ -102,11 +102,12 @@ object Reflect {
         return wrap(param).isInstance(arg)
     }
 
-    private fun find(obj: Any?, name: String, args: Array<out Any?>): Method? {
-        var c: Class<*>? = obj?.javaClass
-        while (c != null) {
-            for (m in c.declaredMethods) {
+    private fun findIn(c: Class<*>?, name: String, args: Array<out Any?>, static: Boolean?): Method? {
+        var k: Class<*>? = c
+        while (k != null) {
+            for (m in k.declaredMethods) {
                 if (m.name != name || m.parameterCount != args.size) continue
+                if (static != null && java.lang.reflect.Modifier.isStatic(m.modifiers) != static) continue
                 val types = m.parameterTypes
                 var ok = true
                 for (i in args.indices) {
@@ -120,14 +121,14 @@ object Reflect {
                     return m
                 }
             }
-            c = c.superclass
+            k = k.superclass
         }
         return null
     }
 
     fun call(obj: Any?, name: String, vararg args: Any?): Any? {
         if (obj == null) return null
-        val m = find(obj, name, args) ?: run {
+        val m = findIn(obj.javaClass, name, args, false) ?: run {
             MLog.w("no method $name/${args.size} on " + obj.javaClass.name)
             return null
         }
@@ -140,7 +141,10 @@ object Reflect {
     }
 
     fun callStatic(c: Class<*>, name: String, vararg args: Any?): Any? {
-        val m = find(c, name, args) ?: return null
+        val m = findIn(c, name, args, true) ?: run {
+            MLog.w("no static method " + c.name + "." + name + "/" + args.size)
+            return null
+        }
         return try {
             m.invoke(null, *args)
         } catch (t: Throwable) {

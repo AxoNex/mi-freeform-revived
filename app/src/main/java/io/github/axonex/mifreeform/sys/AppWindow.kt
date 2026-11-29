@@ -388,12 +388,15 @@ class AppWindow(
             TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL
         ) {
             imeLocalized = true
+            val target = displayId
             handler.postDelayed({
-                if (shown && displayId > 0) {
-                    TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
-                    MLog.i("ime policy LOCAL on display $displayId")
+                if (shown && displayId == target) {
+                    val display = dm.getDisplay(target)
+                    MLog.i("ime: display $target state=${display?.state} rotation=${display?.rotation}")
+                    TaskApi.setImePolicy(target, TaskApi.IME_POLICY_LOCAL)
+                    MLog.i("ime policy LOCAL on display $target")
                 }
-            }, 400L)
+            }, 1000L)
         }
     }
 
