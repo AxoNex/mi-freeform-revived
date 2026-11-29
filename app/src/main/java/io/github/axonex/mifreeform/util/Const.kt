@@ -18,6 +18,9 @@ object Const {
     const val ACTION_BACK_STATE = PREFIX + "BACK_STATE"
     const val ACTION_GET_BACK_STATE = PREFIX + "GET_BACK_STATE"
 
+    /** Sent back by the SystemUI hook so system_server can tell whether the hook is alive. */
+    const val ACTION_BACK_PING = PREFIX + "BACK_PING"
+
 
     /** Sent by the launcher entry (Recents task menu) or by the module UI. */
     const val ACTION_OPEN_IN_FREEFORM = PREFIX + "OPEN_IN_FREEFORM"
@@ -46,7 +49,9 @@ object Const {
         ACTION_RESET_ALL,
         ACTION_GET_STATE,
         ACTION_UPDATE_CONFIG,
-        ACTION_OPEN_APP_LIST
+        ACTION_OPEN_APP_LIST,
+        ACTION_GET_BACK_STATE,
+        ACTION_BACK_PING
     )
 
     fun isModuleAction(action: String?): Boolean =

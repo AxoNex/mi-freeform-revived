@@ -140,6 +140,15 @@ object HookSystemUi {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Const.ACTION_BACK_STATE) return
             backDisplay = intent.getIntExtra(Const.EXTRA_DISPLAY, 0)
+            // Let system_server know the SystemUI hook is alive; it logs this once.
+            try {
+                context?.sendBroadcast(
+                    Intent(Const.ACTION_BACK_PING)
+                        .setPackage(Const.MODULE_PKG)
+                        .putExtra(Const.EXTRA_DISPLAY, backDisplay)
+                )
+            } catch (_: Throwable) {
+            }
         }
     }
 

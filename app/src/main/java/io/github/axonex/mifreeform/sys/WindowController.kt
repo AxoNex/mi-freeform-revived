@@ -30,6 +30,7 @@ object WindowController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var started = false
     private var lastRequestTaskId = -1
+    private var systemUiSeen = false
 
     @Volatile
     private var lastTouched: AppWindow? = null
@@ -118,6 +119,14 @@ object WindowController {
      * Publishes the display that owns the system back action to the SystemUI hook. Only changes
      * are broadcast, plus explicit requests from a freshly (re)started SystemUI.
      */
+    /** Called by the SystemUI hook through a broadcast; proves SystemUI actually loaded us. */
+    private fun onBackPing(intent: Intent) {
+        if (systemUiSeen) return
+        systemUiSeen = true
+        MLog.i("SystemUI back hook is alive (back display = " +
+            intent.getIntExtra(Const.EXTRA_DISPLAY, 0) + ")")
+    }
+
     private fun publishBackDisplay(force: Boolean = false) {
         val display = backDisplay()
         if (!force && display == lastPublishedDisplay) return
@@ -172,6 +181,7 @@ object WindowController {
             }
             MLog.i("window controller ready")
             TaskMonitor.start()
+            publishBackDisplay(true)
             mainHandler.postDelayed(expireBackDisplay, 2_000L)
         } catch (t: Throwable) {
             MLog.e("failed to register window controller receiver", t)
@@ -191,6 +201,7 @@ object WindowController {
                     Const.ACTION_UPDATE_CONFIG -> updateConfig(i)
                     Const.ACTION_OPEN_APP_LIST -> openAppList()
                     Const.ACTION_GET_BACK_STATE -> publishBackDisplay(true)
+                    Const.ACTION_BACK_PING -> onBackPing(i)
                 }
             } catch (t: Throwable) {
                 MLog.e("failed handling " + i.action, t)

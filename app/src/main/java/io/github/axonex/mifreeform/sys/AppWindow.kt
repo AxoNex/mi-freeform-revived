@@ -489,9 +489,19 @@ class AppWindow(
         if (taskId > 0 && displayId > 0) {
             // Always hand the task back before the display disappears: releasing a virtual
             // display under a live task is what made the task and its recents card vanish.
-            TaskApi.moveTaskToDisplay(taskId, 0)
-            if (moveTaskBack) TaskApi.focusTask(taskId)
-            MLog.i("moved task $taskId back to the main display (focus=$moveTaskBack)")
+            val id = taskId
+            val uid = userId
+            TaskApi.moveTaskToDisplay(id, 0)
+            if (moveTaskBack) {
+                TaskApi.focusTask(id)
+            } else {
+                // Closing must not pop the app back to the foreground: bring the launcher up
+                // instead, which leaves the task alive in the background with its recents card.
+                handler.postDelayed({
+                    TaskApi.startHomeOnDisplay(context, 0, uid)
+                }, 250L)
+            }
+            MLog.i("moved task $id back to the main display (focus=$moveTaskBack)")
         }
         try {
             wm.removeView(view)
