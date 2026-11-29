@@ -346,21 +346,26 @@ class AppWindow(
         if (topPkg != null) trackedPackage = topPkg
         userId = TaskApi.userId(info)
         if (topComp != null) topComponent = topComp
-        // Once the task actually lives on our display the IME can be moved here. Doing it any
-        // earlier restarts the keyboard on a display that has no window for it yet.
-        if (config.showImeInWindow && !imeLocalized && displayId > 0 &&
-            TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL
-        ) {
-            TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
-            imeLocalized = true
-            MLog.i("ime policy LOCAL on display $displayId")
-        }
         // Never steal the focus back from another display: a window only receives back actions
         // while the user is interacting with it, so the focus state is observed, not forced.
         val focused = id > 0 && Reflect.boolField(info, "isFocused", false)
         if (focused != windowFocused) {
             windowFocused = focused
             WindowController.onWindowFocusChanged(this, focused)
+        }
+        // Move the IME here only once the task both lives on this display and owns its input
+        // focus, and only after the display configuration has settled: moving it any earlier
+        // makes the keyboard restart on a display it cannot attach to and crash.
+        if (config.showImeInWindow && !imeLocalized && focused && displayId > 0 &&
+            TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL
+        ) {
+            imeLocalized = true
+            handler.postDelayed({
+                if (shown && displayId > 0) {
+                    TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
+                    MLog.i("ime policy LOCAL on display $displayId")
+                }
+            }, 400L)
         }
     }
 
@@ -478,9 +483,12 @@ class AppWindow(
         handler.removeCallbacks(pollTask)
         animator?.cancel()
         animator = null
-        if (moveTaskBack && taskId > 0 && displayId > 0) {
+        if (taskId > 0 && displayId > 0) {
+            // Always hand the task back before the display disappears: releasing a virtual
+            // display under a live task is what made the task and its recents card vanish.
             TaskApi.moveTaskToDisplay(taskId, 0)
-            TaskApi.focusTask(taskId)
+            if (moveTaskBack) TaskApi.focusTask(taskId)
+            MLog.i("moved task $taskId back to the main display (focus=$moveTaskBack)")
         }
         try {
             wm.removeView(view)

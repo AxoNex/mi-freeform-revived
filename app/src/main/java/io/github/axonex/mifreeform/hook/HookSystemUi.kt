@@ -42,8 +42,31 @@ object HookSystemUi {
         hookBackGesture(module, classLoader)
     }
 
+    /** Shell classes live in the SystemUI apk, but the loader that sees them varies by build. */
+    private fun loadShellClass(classLoader: ClassLoader): Class<*>? {
+        val name = "com.android.wm.shell.back.BackAnimationController"
+        val candidates = listOfNotNull(
+            classLoader,
+            Thread.currentThread().contextClassLoader,
+            ClassLoader.getSystemClassLoader()
+        )
+        for (loader in candidates) {
+            try {
+                return Class.forName(name, false, loader)
+            } catch (_: Throwable) {
+            }
+        }
+        return try {
+            Class.forName(name)
+        } catch (t: Throwable) {
+            MLog.w("class loader could not see $name: $t")
+            null
+        }
+    }
+
     private fun hookBackGesture(module: XposedModule, classLoader: ClassLoader) {
-        val cls = Reflect.cls("com.android.wm.shell.back.BackAnimationController", classLoader)
+        MLog.i("installing SystemUI hooks in " + classLoader.javaClass.name)
+        val cls = loadShellClass(classLoader)
         if (cls == null) {
             MLog.w("BackAnimationController not found")
             return
@@ -51,16 +74,20 @@ object HookSystemUi {
         val method = cls.declaredMethods.firstOrNull {
             it.name == "startBackNavigation" && it.parameterCount == 1 &&
                 it.parameterTypes[0].name == "android.window.BackTouchTracker"
+        } ?: cls.declaredMethods.firstOrNull {
+            it.name == "startBackNavigation" && it.parameterCount == 1
         }
         if (method == null) {
             MLog.w("BackAnimationController.startBackNavigation(BackTouchTracker) not found")
             return
         }
+        MLog.i("startBackNavigation signature: " + method.parameterTypes.joinToString(",") { it.name })
         try {
             module.hook(method).intercept { chain ->
                 // Only consume the gesture when a floating window currently owns the back
                 // action; everything else keeps using the platform path.
                 val displayId = currentBackDisplay()
+                MLog.i("back gesture: hook fired, target display $displayId")
                 if (displayId > 0 && injectBack(displayId)) {
                     MLog.i("back gesture: injected BACK into display $displayId")
                     null

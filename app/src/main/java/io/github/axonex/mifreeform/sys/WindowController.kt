@@ -67,6 +67,15 @@ object WindowController {
         if (displayId > 0 && TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL) {
             TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
         }
+        // Only one display may keep the IME; the others fall back to the default display.
+        for (other in snapshot()) {
+            if (other === window) continue
+            val otherDisplay = other.windowDisplayId
+            if (otherDisplay <= 0) continue
+            if (TaskApi.getImePolicy(otherDisplay) == TaskApi.IME_POLICY_LOCAL) {
+                TaskApi.setImePolicy(otherDisplay, TaskApi.IME_POLICY_FALLBACK)
+            }
+        }
     }
 
     /**
