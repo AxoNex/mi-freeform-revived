@@ -101,6 +101,18 @@ object TaskApi {
     fun moveTaskToDisplay(taskId: Int, displayId: Int): Boolean =
         taskId > 0 && invoke(Sys.iatm, "moveRootTaskToDisplay", taskId, displayId)
 
+    /**
+     * Moves the root task to the bottom of [displayId], so it stays alive (and in recents) without
+     * covering whatever is currently on top of that display.
+     */
+    fun moveTaskToDisplayAtBottom(taskId: Int, displayId: Int): Boolean {
+        if (taskId <= 0) return false
+        if (invoke(Sys.iatm, "moveRootTaskToDisplayOnTopOrBottom", taskId, displayId, false)) {
+            return true
+        }
+        return moveTaskToDisplay(taskId, displayId)
+    }
+
     fun moveTaskToFront(taskId: Int): Boolean =
         taskId > 0 && invoke(Sys.iatm, "moveTaskToFront", null, "android", taskId, 0, null)
 
