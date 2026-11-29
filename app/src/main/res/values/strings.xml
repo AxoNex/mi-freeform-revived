@@ -26,4 +26,6 @@
     <string name="module_offline">Mi-FreeForm service is not running. Is the module enabled?</string>
     <string name="recents_hint">Tip: open any app, go to Recents, tap the ⋮ menu on its card and choose “Open in window”.</string>
     <string name="no_apps">No launchable apps found.</string>
+    <string name="back">Back</string>
+    <string name="rotate">Rotate</string>
 </resources>

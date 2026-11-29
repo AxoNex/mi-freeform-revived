@@ -27,9 +27,6 @@ object WindowController {
     /** Settings.Global entry that enables user initiated freeform windows. */
     private const val FREE_FORM_SETTING = "enable_freeform_support"
 
-    /** How long a touched window keeps owning the system back action. */
-    private const val BACK_TARGET_MS = 8_000L
-
     private val windows = ArrayList<AppWindow>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var started = false
@@ -44,14 +41,10 @@ object WindowController {
     @Volatile
     private var focused: AppWindow? = null
 
-    @Volatile
-    private var lastPublishedDisplay = -1
-
     /** Remembers which floating window the user interacted with last and makes it the focus. */
     fun noteTouch(window: AppWindow) {
         lastTouched = window
         lastTouchAt = SystemClock.uptimeMillis()
-        publishBackDisplay()
         focused = window
         // Re-apply on every touch: the window may have been created before its task existed, so
         // the first attempt at claiming the IME can have been a no-op.
@@ -59,90 +52,21 @@ object WindowController {
     }
 
     /**
-     * Gives [window] the input focus on its display and lets only that display host the IME.
-     * Several displays claiming the IME at once is what made the keyboard crash when windows
-     * were switched.
+     * Gives [window] the input focus on its display. The display keeps the IME policy that was
+     * set when it was created, so touching a window does not move the keyboard between displays.
      */
     private fun focus(window: AppWindow) {
         if (window.windowTaskId <= 0) return
         window.requestFocus()
-        if (!ConfigStore.current.showImeInWindow) return
-        val displayId = window.windowDisplayId
-        if (displayId > 0 && TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL) {
-            TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
-        }
-        // Only one display may keep the IME; the others fall back to the default display.
-        for (other in snapshot()) {
-            if (other === window) continue
-            val otherDisplay = other.windowDisplayId
-            if (otherDisplay <= 0) continue
-            if (TaskApi.getImePolicy(otherDisplay) == TaskApi.IME_POLICY_LOCAL) {
-                TaskApi.setImePolicy(otherDisplay, TaskApi.IME_POLICY_FALLBACK)
-            }
-        }
     }
 
-    /**
-     * Called by [AppWindow] when its task gains or loses the input focus. Only a focused window
-     * owns the system back action, so that back still reaches the app on the main display as soon
-     * as the user switches to it.
-     */
+    /** Called by [AppWindow] when its task gains or loses the input focus. */
     fun onWindowFocusChanged(window: AppWindow, focused: Boolean) {
         if (focused) {
             lastTouched = window
             lastTouchAt = SystemClock.uptimeMillis()
         } else if (lastTouched === window && !window.windowFocused) {
-            // The user moved on to another display: stop taking the system back action at once
-            // instead of waiting for the grace period to run out.
             lastTouched = null
-        }
-        publishBackDisplay()
-    }
-
-    /**
-     * Display that should receive the system back action. The platform routes the gesture/button
-     * back to the focused window of the default display, which is never one of our overlays, so
-     * the hooks reroute it here. The last touched (or focused) window wins for a short while;
-     * after that the default display keeps the action.
-     */
-    fun backDisplay(): Int {
-        val window = lastTouched ?: return 0
-        if (!window.isShownState || window.windowDisplayId <= 0) return 0
-        // A task stays "focused" on its own display even while the user is using the main
-        // display, so focus cannot keep the back action for long: only a recent touch can.
-        if (SystemClock.uptimeMillis() - lastTouchAt >= BACK_TARGET_MS) return 0
-        return window.windowDisplayId
-    }
-
-    fun backTarget(): AppWindow? {
-        val window = lastTouched ?: return null
-        return if (backDisplay() == window.windowDisplayId) window else null
-    }
-
-    /**
-     * Publishes the display that owns the system back action. The value travels through a
-     * Settings.Global entry: remote preferences are read-only in hooked processes, and the
-     * SystemUI process cannot read files under /data/system.
-     */
-    private fun publishBackDisplay(force: Boolean = false) {
-        val display = backDisplay()
-        if (!force && display == lastPublishedDisplay) return
-        lastPublishedDisplay = display
-        try {
-            Sys.context?.let {
-                Settings.Global.putInt(it.contentResolver, Const.BACK_STATE_SETTING, display)
-            }
-        } catch (t: Throwable) {
-            MLog.w("failed to write the back state setting: $t")
-        }
-        MLog.i("published back display $display")
-    }
-
-    /** Keeps the published back display from going stale when nothing touches a window. */
-    private val expireBackDisplay = object : Runnable {
-        override fun run() {
-            publishBackDisplay()
-            if (started) mainHandler.postDelayed(this, 2_000L)
         }
     }
 
@@ -177,8 +101,6 @@ object WindowController {
             }
             MLog.i("window controller ready")
             TaskMonitor.start()
-            publishBackDisplay(true)
-            mainHandler.postDelayed(expireBackDisplay, 2_000L)
         } catch (t: Throwable) {
             MLog.e("failed to register window controller receiver", t)
         }
@@ -328,7 +250,6 @@ object WindowController {
     fun onWindowClosed(window: AppWindow) {
         if (lastTouched === window) lastTouched = null
         if (focused === window) focused = null
-        publishBackDisplay()
         mainHandler.post { synchronized(windows) { windows.remove(window) } }
     }
 

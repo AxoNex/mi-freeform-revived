@@ -26,4 +26,6 @@
     <string name="module_offline">Mi-FreeForm 服务未运行，模块是否已启用？</string>
     <string name="recents_hint">提示：打开任意应用，进入最近任务，点击卡片上的 ⋮ 菜单，选择“以小窗打开”。</string>
     <string name="no_apps">未找到可启动的应用。</string>
+    <string name="back">返回</string>
+    <string name="rotate">旋转</string>
 </resources>

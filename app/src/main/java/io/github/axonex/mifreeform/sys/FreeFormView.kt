@@ -31,6 +31,9 @@ import kotlin.math.hypot
  * The virtual display renders at its own resolution; this view only scales that picture, so
  * resizing never waits for the app to relayout.
  */
+private const val GLYPH_BACK = 0
+private const val GLYPH_ROTATE = 1
+
 class FreeFormView(
     context: Context,
     useSurfaceView: Boolean,
@@ -46,6 +49,7 @@ class FreeFormView(
         fun onWindowDrag(dx: Float, dy: Float)
         fun onRaise()
         fun onDotsTapped()
+        fun onBackRequested()
         fun onRotateRequested()
         fun onResizeBegin(leftEdge: Boolean)
         fun onResizeDelta(dx: Float)
@@ -128,7 +132,20 @@ class FreeFormView(
                 }
             }
             layer.addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            val button = MenuButton(context).apply {
+            val row = android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+            }
+            val back = MenuButton(context, GLYPH_BACK).apply {
+                contentDescription = context.getString(io.github.axonex.mifreeform.R.string.back)
+                setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        hideMenu()
+                        host.onBackRequested()
+                    }
+                    true
+                }
+            }
+            val rotate = MenuButton(context, GLYPH_ROTATE).apply {
                 setOnTouchListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                         hideMenu()
@@ -139,9 +156,12 @@ class FreeFormView(
             }
             val buttonWidth = (56f * density).toInt()
             val buttonHeight = (38f * density).toInt()
+            val gap = (2f * density).toInt()
+            row.addView(back, android.widget.LinearLayout.LayoutParams(buttonWidth, buttonHeight).apply { rightMargin = gap })
+            row.addView(rotate, android.widget.LinearLayout.LayoutParams(buttonWidth, buttonHeight))
             layer.addView(
-                button,
-                LayoutParams(buttonWidth, buttonHeight).apply {
+                row,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                     gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
                     topMargin = topBarHeight + (4f * density).toInt()
                 }
@@ -457,7 +477,8 @@ class FreeFormView(
 
     // ------------------------------------------------------------------ menu button
 
-    private inner class MenuButton(context: Context) : View(context) {        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2212121.toInt() }
+    private inner class MenuButton(context: Context, private val glyph: Int) : View(context) {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2212121.toInt() }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0x33FFFFFF
             style = Paint.Style.STROKE
@@ -480,6 +501,21 @@ class FreeFormView(
             canvas.drawRoundRect(rect, 8f * density, 8f * density, strokePaint)
             val cx = width / 2f
             val cy = height / 2f
+            when (glyph) {
+                GLYPH_BACK -> drawBack(canvas, cx, cy)
+                GLYPH_ROTATE -> drawRotate(canvas, cx, cy)
+            }
+        }
+
+        private fun drawBack(canvas: Canvas, cx: Float, cy: Float) {
+            val half = 5.4f * density
+            canvas.drawLine(cx + half, cy, cx - half, cy, glyphPaint)
+            val head = 3.6f * density
+            canvas.drawLine(cx - half, cy, cx - half + head, cy - head, glyphPaint)
+            canvas.drawLine(cx - half, cy, cx - half + head, cy + head, glyphPaint)
+        }
+
+        private fun drawRotate(canvas: Canvas, cx: Float, cy: Float) {
             val radius = 6.2f * density
             arc.set(cx - radius, cy - radius, cx + radius, cy + radius)
             canvas.drawArc(arc, 40f, 275f, false, glyphPaint)

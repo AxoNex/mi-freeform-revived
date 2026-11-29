@@ -26,4 +26,6 @@
     <string name="module_offline">Mi-FreeForm 服務未執行，模組是否已啟用？</string>
     <string name="recents_hint">提示：開啟任何應用程式，進入最近使用的工作，點選卡片上的 ⋮ 選單，選擇「以子母畫面開啟」。</string>
     <string name="no_apps">找不到可啟動的應用程式。</string>
+    <string name="back">返回</string>
+    <string name="rotate">旋轉</string>
 </resources>

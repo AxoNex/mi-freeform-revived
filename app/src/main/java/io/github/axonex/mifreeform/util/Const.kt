@@ -7,16 +7,9 @@ object Const {
 
     const val LAUNCHER_PKG = "com.android.launcher3"
     const val LAUNCHER_PKG_GOOGLE = "com.google.android.apps.nexuslauncher"
-    const val SYSTEMUI_PKG = "com.android.systemui"
 
     private const val PREFIX = MODULE_PKG + ".action."
 
-    /**
-     * Where system_server publishes the display that currently owns the system back action.
-     * The framework's remote preferences are read-only inside hooked processes, so the value
-     * travels through a Settings.Global entry instead.
-     */
-    const val BACK_STATE_SETTING = "mifreeform_back_display"
     /** Sent by the launcher entry (Recents task menu) or by the module UI. */
     const val ACTION_OPEN_IN_FREEFORM = PREFIX + "OPEN_IN_FREEFORM"
     const val ACTION_CREATE_WINDOW = PREFIX + "CREATE_WINDOW"

@@ -57,8 +57,7 @@ provides the API at runtime, so it must not be packaged into the APK.
 | Component | Hook / entry | Purpose |
 | --- | --- | --- |
 | `FreeFormModule` | `META-INF/xposed/java_init.list` | libxposed entry point for `system_server` and the Launcher3 process |
-| `HookSystem` | `ActivityManagerService.systemReady`, `*checkBroadcastFromSystem`, `InputManagerService#injectInputEvent` | resolve hidden services after boot; let the module's broadcast actions through the system-broadcast whitelist; aim the hardware back key at the focused floating window |
-| `HookSystemUi` | `BackAnimationController#startBackNavigation` | intercept the predictive-back gesture before it reaches ActivityTaskManager and inject a back key into the floating window's display instead |
+| `HookSystem` | `ActivityManagerService.systemReady`, `*checkBroadcastFromSystem` | resolve hidden services after boot; let the module's broadcast actions through the system-broadcast whitelist |
 | `HookLauncher` | `TaskOverlayFactory#getEnabledShortcuts` | append an “Open in floating window” `RemoteActionShortcut` to the Recents task menu |
 | `WindowController` | broadcast receiver in `system_server` | owns the windows, handles requests from the launcher and from the module UI |
 | `TaskMonitor` | `IActivityTaskManager#registerTaskStackListener` | turns platform task callbacks into cheap refresh events instead of a tight polling loop |
@@ -69,15 +68,14 @@ no AIDL, no content provider and no `ServiceManager`-provided binder is needed. 
 APIs (`IActivityTaskManager`, `IWindowManager`, `IInputManager`, `UserHandle`, …) are reached
 through reflection so the module keeps working when a signature moves between platform versions.
 
-`system_server` publishes the display that currently owns the system back action to SystemUI in a
-`Settings.Global` entry (the framework's remote preferences are read-only inside hooked processes,
-and SystemUI cannot read files under `/data/system`). The gesture belongs to the last touched
-window for eight seconds, or for as long as its task keeps the input focus. On startup the
-module also clears the `enable_freeform_support` setting that an earlier build left behind.
+`system_server` no longer reroutes the system back action: the ⋮ menu inside a floating window
+carries its own *Back* button (leftmost) and *Rotate* button, and both act on the window's task
+directly. On startup the module also clears the `enable_freeform_support` setting that an earlier
+build left behind.
 
 `META-INF/xposed/module.prop` declares `minApiVersion=102` / `targetApiVersion=102`, and
-`META-INF/xposed/scope.list` scopes the module to `system`, `android`, `com.android.launcher3`,
-`com.google.android.apps.nexuslauncher` and `com.android.systemui`.
+`META-INF/xposed/scope.list` scopes the module to `system`, `android`, `com.android.launcher3` and
+`com.google.android.apps.nexuslauncher`.
 
 ## Configuration
 
@@ -91,7 +89,7 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 | `windowfy` | 0 | 0 = move the existing task, 1 = start a new instance, 2 = automatic |
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
-| `showImeInWindow` | true | move the IME to the focused window's display only, so two windows never compete for the keyboard |
+| `showImeInWindow` | true | give the IME to the window's virtual display when the window is created (the pre-rewrite behaviour) |
 | `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the display aspect ratio |
 
 ## Limitations
@@ -106,12 +104,10 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
   display rotation to 0. Whether an app follows the new configuration is up to the app; apps
   that declare a fixed portrait orientation are skipped by the rotate action.
 * The window overlay itself is not focusable, so the on-screen navigation bar is drawn by the
-  main display. The system back action belongs to the last touched window for eight seconds (or
-  while its task keeps the input focus): the 3-button BACK is retargeted in `InputManagerService`
-  and the gesture is intercepted in `BackAnimationController`, because predictive back cannot
-  build a starting window for a private display.
-* The IME is hosted by the focused window's display only; while no window is focused the platform
-  default is restored. Closing a window hides the IME before releasing the display.
+  main display and system back gestures stay with the main display. Back, rotate and window
+  resizing live in the window chrome: the ⋮ menu has *Back* and *Rotate* buttons.
+* The IME is handed to a window's display as the display is created (the pre-rewrite behaviour)
+  and stays there until the window closes.
 * The virtual display is pinned to fullscreen (`IWindowManager#setWindowingMode`) so apps never
   fall back to the Android 17 desktop/taskbar shell inside a window.
 * Android 17 changes the argument lists of several hidden interfaces; all calls degrade to a

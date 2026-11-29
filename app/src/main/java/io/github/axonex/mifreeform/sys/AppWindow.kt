@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.Surface
 import android.view.WindowManager
 import io.github.axonex.mifreeform.config.Config
@@ -59,7 +60,6 @@ class AppWindow(
         private set
     private var missedPolls = 0
     private var graceUntil = 0L
-    private var imeLocalized = false
     private var lastOrientationChange = 0L
     private var orientating = false
     private var animator: ValueAnimator? = null
@@ -125,33 +125,11 @@ class AppWindow(
         val ok = TaskApi.focusTask(taskId)
         if (ok) {
             MLog.i("focused task $taskId on display $displayId")
-            // Moving the task is the moment it gains the input focus; this is the earliest
-            // point at which the IME can be handed to the display without being moved twice.
-            localizeIme()
         } else {
             MLog.w("setFocusedTask($taskId) was rejected")
         }
     }
 
-    /**
-     * Moves the IME onto this window's display once, after the task actually lives there and the
-     * display configuration has settled. Doing it during display creation makes the keyboard
-     * restart on a display it cannot attach to yet, which is what crashed IMEs before.
-     */
-    private fun localizeIme() {
-        if (!config.showImeInWindow || imeLocalized || !shown) return
-        val target = displayId
-        if (target <= 0) return
-        imeLocalized = true
-        handler.postDelayed({
-            if (shown && displayId == target) {
-                val display = dm.getDisplay(target)
-                MLog.i("ime: display $target state=${display?.state} rotation=${display?.rotation}")
-                TaskApi.setImePolicy(target, TaskApi.IME_POLICY_LOCAL)
-                MLog.i("ime policy LOCAL on display $target")
-            }
-        }, 1000L)
-    }
     val isShownState: Boolean get() = shown
 
     init {
@@ -281,10 +259,12 @@ class AppWindow(
         lockRotation()
         TaskApi.setDisplayWindowingMode(displayId, WINDOWING_MODE_FULLSCREEN)
         MLog.i("virtual display $displayId ${displayW}x$displayH @$densityDpi")
-        // The IME may only be moved onto the display once the app task lives there; moving it
-        // earlier makes the keyboard process restart on a display it cannot attach to yet.
-        // updateTaskInfo() switches the policy to LOCAL on the first task it sees.
-        TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_FALLBACK)
+        // Hand the IME to the display as it is created, like the pre-rewrite builds did: the
+        // keyboard then follows the task as soon as the app asks for input.
+        TaskApi.setImePolicy(
+            displayId,
+            if (config.showImeInWindow) TaskApi.IME_POLICY_LOCAL else TaskApi.IME_POLICY_FALLBACK
+        )
         startTask()
         handler.post(pollTask)
     }
@@ -408,12 +388,6 @@ class AppWindow(
             windowFocused = focused
             WindowController.onWindowFocusChanged(this, focused)
         }
-        // The task may already own the input focus without passing through requestFocus().
-        if (focused && !imeLocalized && displayId > 0 &&
-            TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL
-        ) {
-            localizeIme()
-        }
     }
 
     /**
@@ -439,12 +413,6 @@ class AppWindow(
             return
         }
         orientating = true
-        // The display is resized, which sends a configuration change to everything running on
-        // it. Detach the IME first: a keyboard that receives a configuration change while its
-        // window is being replaced throws while updating the navigation bar colour.
-        val imeLocal = config.showImeInWindow && displayId > 0 &&
-            TaskApi.getImePolicy(displayId) == TaskApi.IME_POLICY_LOCAL
-        if (imeLocal) TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_HIDE)
         try {
             landscape = targetLandscape
             computeDisplaySize()
@@ -460,13 +428,6 @@ class AppWindow(
             MLog.w("orientation change failed: $t")
         } finally {
             orientating = false
-            if (imeLocal) {
-                handler.postDelayed({
-                    if (shown && displayId > 0) {
-                        TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
-                    }
-                }, 300L)
-            }
         }
     }
 
@@ -555,9 +516,8 @@ class AppWindow(
         } catch (t: Throwable) {
             MLog.w("removeView failed: $t")
         }
-        // Hand the IME back before the display disappears: tearing a display down under a live
-        // IME session makes the keyboard process crash while it handles the configuration change.
-        if (displayId > 0) TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_HIDE)
+        // The display is released as soon as the window goes away, like the pre-rewrite builds:
+        // moving the IME away first made the keyboard restart and then fail to attach anywhere.
         val released = virtualDisplay
         virtualDisplay = null
         if (released != null) {
@@ -671,6 +631,12 @@ class AppWindow(
 
     override fun onDotsTapped() {
         if (shown) view.setMenuOpen(true)
+    }
+
+    override fun onBackRequested() {
+        if (!shown || displayId <= 0) return
+        MLog.i("back button: injecting BACK into display $displayId")
+        TaskApi.injectKey(displayId, KeyEvent.KEYCODE_BACK)
     }
 
     override fun onRotateRequested() {
