@@ -69,10 +69,11 @@ no AIDL, no content provider and no `ServiceManager`-provided binder is needed. 
 APIs (`IActivityTaskManager`, `IWindowManager`, `IInputManager`, `UserHandle`, …) are reached
 through reflection so the module keeps working when a signature moves between platform versions.
 
-`system_server` publishes the display that currently owns the system back action to SystemUI with
-a change-driven broadcast, and SystemUI asks for a refresh when it starts observing. The gesture
-belongs to the last touched window for eight seconds, or for as long as its task keeps the input
-focus.
+`system_server` publishes the display that currently owns the system back action to SystemUI in a
+`Settings.Global` entry mirrored to a small file under `/data/system` (the framework's remote
+preferences are read-only inside hooked processes). The gesture belongs to the last touched
+window for eight seconds, or for as long as its task keeps the input focus. On startup the
+module also clears the `enable_freeform_support` setting that an earlier build left behind.
 
 `META-INF/xposed/module.prop` declares `minApiVersion=102` / `targetApiVersion=102`, and
 `META-INF/xposed/scope.list` scopes the module to `system`, `android`, `com.android.launcher3`,

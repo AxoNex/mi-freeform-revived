@@ -1,12 +1,15 @@
 package io.github.axonex.mifreeform.hook
 
+import android.content.Context
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import io.github.libxposed.api.XposedModule
+import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
-import io.github.axonex.mifreeform.util.ModuleHolder
 import io.github.axonex.mifreeform.util.Reflect
+import java.io.File
 
 /**
  * SystemUI hooks.
@@ -17,9 +20,9 @@ import io.github.axonex.mifreeform.util.Reflect
  * process crashes with a null Display), so the gesture is intercepted before that request and
  * turned into a regular back key aimed at the floating window's display.
  *
- * The shell process learns which display owns back from a broadcast sent by system_server; the
- * broadcast is only sent when the owner changes, and SystemUI asks for a refresh when it starts
- * observing.
+ * The shell process learns which display owns back from a Settings.Global entry (with a file
+ * under /data/system as a fallback); the framework's remote preferences are read-only inside
+ * hooked processes, so they cannot carry a value written by system_server.
  */
 object HookSystemUi {
 
@@ -93,17 +96,37 @@ object HookSystemUi {
     }
 
     /**
-     * Reads the display that currently owns the back action. system_server stores it in the
-     * framework's remote preferences, which this process shares, so no context, receiver or
-     * broadcast delivery is involved.
+     * Reads the display that currently owns the back action. system_server mirrors the value
+     * into Settings.Global and a file under /data/system, both of which are readable here.
      */
     private fun currentBackDisplay(): Int {
-        val display = ModuleHolder.getBackDisplay()
+        val display = settingsBackDisplay() ?: fileBackDisplay()
         if (display != lastLoggedDisplay) {
             lastLoggedDisplay = display
             MLog.i("back state: display $display")
         }
         return display
+    }
+
+    private fun settingsBackDisplay(): Int? {
+        return try {
+            val threadClass = Reflect.cls("android.app.ActivityThread") ?: return null
+            val thread = Reflect.callStatic(threadClass, "currentActivityThread") ?: return null
+            val context = Reflect.call(thread, "getSystemContext") as? Context ?: return null
+            Settings.Global.getInt(context.contentResolver, Const.BACK_STATE_SETTING, 0)
+        } catch (t: Throwable) {
+            MLog.w("failed to read the back state setting: $t")
+            null
+        }
+    }
+
+    private fun fileBackDisplay(): Int {
+        return try {
+            File(Const.BACK_STATE_FILE).readText().trim().toIntOrNull() ?: 0
+        } catch (t: Throwable) {
+            MLog.w("failed to read the back state file: $t")
+            0
+        }
     }
 
     /**

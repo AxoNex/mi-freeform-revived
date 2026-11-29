@@ -9,12 +9,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import io.github.axonex.mifreeform.config.Config
 import io.github.axonex.mifreeform.config.ConfigStore
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
-import io.github.axonex.mifreeform.util.ModuleHolder
+import java.io.File
 
 /**
  * system_server side entry point: receives requests from the module UI and from the
@@ -23,6 +24,9 @@ import io.github.axonex.mifreeform.util.ModuleHolder
 object WindowController {
 
     private const val MAX_WINDOWS = 8
+
+    /** Settings.Global entry that enables user initiated freeform windows. */
+    private const val FREE_FORM_SETTING = "enable_freeform_support"
 
     /** How long a touched window keeps owning the system back action. */
     private const val BACK_TARGET_MS = 8_000L
@@ -116,15 +120,26 @@ object WindowController {
     }
 
     /**
-     * Publishes the display that owns the system back action. The value travels through the
-     * framework's remote preferences, which every process of the module can read, so the
-     * SystemUI hook needs no context, no receiver and no broadcast delivery to work.
+     * Publishes the display that owns the system back action. The value is written to a file
+     * under /data/system and mirrored into a Settings.Global entry: both are readable by the
+     * SystemUI hook, while the framework's remote preferences are read-only in hooked processes.
      */
     private fun publishBackDisplay(force: Boolean = false) {
         val display = backDisplay()
         if (!force && display == lastPublishedDisplay) return
         lastPublishedDisplay = display
-        ModuleHolder.setBackDisplay(display)
+        try {
+            File(Const.BACK_STATE_FILE).writeText(display.toString())
+        } catch (t: Throwable) {
+            MLog.w("failed to write the back state file: $t")
+        }
+        try {
+            Sys.context?.let {
+                Settings.Global.putInt(it.contentResolver, Const.BACK_STATE_SETTING, display)
+            }
+        } catch (t: Throwable) {
+            MLog.w("failed to write the back state setting: $t")
+        }
         MLog.i("published back display $display")
     }
 
@@ -155,6 +170,7 @@ object WindowController {
         val context = Sys.context ?: return
         started = true
         ConfigStore.load()
+        resetLeftoverFreeformSetting()
         val filter = IntentFilter()
         for (action in Const.RECEIVER_ACTIONS) filter.addAction(action)
         try {
@@ -170,6 +186,24 @@ object WindowController {
             mainHandler.postDelayed(expireBackDisplay, 2_000L)
         } catch (t: Throwable) {
             MLog.e("failed to register window controller receiver", t)
+        }
+    }
+
+    /**
+     * An earlier build turned on freeform through Settings.Global. The setting survives
+     * reinstalls and makes tasks that are sent to the bottom of the main display visible as
+     * floating windows, so clear it when it is still set.
+     */
+    private fun resetLeftoverFreeformSetting() {
+        val context = Sys.context ?: return
+        try {
+            val value = Settings.Global.getInt(context.contentResolver, FREE_FORM_SETTING, 0)
+            if (value != 0) {
+                Settings.Global.putInt(context.contentResolver, FREE_FORM_SETTING, 0)
+                MLog.i("disabled the freeform setting left behind by an earlier build")
+            }
+        } catch (t: Throwable) {
+            MLog.w("failed to reset the freeform setting: $t")
         }
     }
 

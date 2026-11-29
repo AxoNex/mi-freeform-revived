@@ -7,7 +7,6 @@ import io.github.axonex.mifreeform.hook.HookSystem
 import io.github.axonex.mifreeform.hook.HookSystemUi
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
-import io.github.axonex.mifreeform.util.ModuleHolder
 
 /**
  * libxposed API 102 entry point. Loaded in system_server, in the Launcher3 process and in
@@ -16,7 +15,6 @@ import io.github.axonex.mifreeform.util.ModuleHolder
 class FreeFormModule : XposedModule() {
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
-        ModuleHolder.module = this
         MLog.i("module loaded: " + param.processName + " (system=" + param.isSystemServer + ")")
     }
 

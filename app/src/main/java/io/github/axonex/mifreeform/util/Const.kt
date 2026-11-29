@@ -11,14 +11,13 @@ object Const {
 
     private const val PREFIX = MODULE_PKG + ".action."
 
-    /** Group name of the shared remote preferences and the key inside it. */
-    const val REMOTE_PREFS = "mff-state"
-    const val KEY_BACK_DISPLAY = "back_display"
-
     /**
-     * Display that currently owns the system back action, published by system_server and read
-     * by the SystemUI hook before a back gesture is handed to ActivityTaskManager.
+     * Where system_server publishes the display that currently owns the system back action,
+     * and where the SystemUI hook reads it from. The framework's remote preferences are
+     * read-only inside hooked processes, so the value travels through a file and a setting.
      */
+    const val BACK_STATE_FILE = "/data/system/mifreeform-back"
+    const val BACK_STATE_SETTING = "mifreeform_back_display"
     /** Sent by the launcher entry (Recents task menu) or by the module UI. */
     const val ACTION_OPEN_IN_FREEFORM = PREFIX + "OPEN_IN_FREEFORM"
     const val ACTION_CREATE_WINDOW = PREFIX + "CREATE_WINDOW"
