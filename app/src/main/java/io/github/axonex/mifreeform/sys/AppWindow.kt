@@ -50,6 +50,7 @@ class AppWindow(
     private var taskId = cmd.taskId
     private var userId = cmd.userId
     private var topComponent: ComponentName? = cmd.component
+    private var trackedPackage: String? = cmd.component?.packageName
     private var shown = false
     private var missedPolls = 0
     private var graceUntil = 0L
@@ -294,7 +295,8 @@ class AppWindow(
         if (info == null) {
             if (taskId > 0 && now > graceUntil) {
                 missedPolls++
-                if (missedPolls >= 2) {
+                MLog.w("display $displayId reported no root tasks ($missedPolls/3)")
+                if (missedPolls >= 3) {
                     MLog.i("display $displayId has no tasks, closing window")
                     close(false)
                 }
@@ -302,20 +304,28 @@ class AppWindow(
             return
         }
         val id = TaskApi.taskId(info)
-        val ownTaskPresent = tasks.any { TaskApi.taskId(it) == taskId }
-        if (taskId > 0 && id != taskId && !ownTaskPresent) {
+        val topComp = TaskApi.topComponent(info)
+        val topPkg = topComp?.packageName
+        val ownTaskPresent = id == taskId || taskId <= 0 || tasks.any { TaskApi.taskId(it) == taskId }
+        val sameApp = trackedPackage != null && topPkg != null && topPkg == trackedPackage
+        if (taskId > 0 && id != taskId && !ownTaskPresent && !sameApp) {
             missedPolls++
-            if (missedPolls >= 2 && now > graceUntil) {
-                MLog.i("task $taskId finished, closing window")
+            MLog.w("window task $taskId is missing (top=$id, package=$topPkg), check $missedPolls/3")
+            if (missedPolls >= 3 && now > graceUntil) {
+                MLog.i("task $taskId finished (top=$id, package=$topPkg), closing window")
                 close(false)
                 return
             }
-        } else {
-            missedPolls = 0
+            return
         }
-        if (id > 0 && id != taskId) taskId = id
+        if (missedPolls > 0) missedPolls = 0
+        if (id > 0 && id != taskId) {
+            MLog.i("window task changed: $taskId -> $id" + (topPkg?.let { " ($it)" } ?: ""))
+            taskId = id
+        }
+        if (topPkg != null) trackedPackage = topPkg
         userId = TaskApi.userId(info)
-        topComponent = TaskApi.topComponent(info) ?: topComponent
+        if (topComp != null) topComponent = topComp
         if (id > 0 && !Reflect.boolField(info, "isFocused", true)) {
             TaskApi.focusTask(id)
         }
@@ -416,6 +426,7 @@ class AppWindow(
 
     fun close(moveTaskBack: Boolean) {
         if (!shown && displayId < 0) return
+        MLog.i("closing window: display=$displayId task=$taskId moveTaskBack=$moveTaskBack")
         shown = false
         handler.removeCallbacks(pollTask)
         animator?.cancel()
@@ -442,6 +453,7 @@ class AppWindow(
     /** Moves the app to the main display as a regular fullscreen app and closes the window. */
     private fun maximize() {
         if (!shown) return
+        MLog.i("maximize: moving task $taskId to the main display")
         if (taskId > 0) {
             TaskApi.moveTaskToDisplay(taskId, 0)
             TaskApi.focusTask(taskId)
