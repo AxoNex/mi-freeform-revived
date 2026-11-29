@@ -81,6 +81,8 @@ class AppWindow(
 
     private var capsuleStartW = 0
 
+    private var lastFocusRequest = 0L
+
     private val dpPx: (Int) -> Int = { (it * density).toInt() }
     private val topBarHeight = dpPx(18)
     private val bottomBarHeight = dpPx(28)
@@ -118,13 +120,19 @@ class AppWindow(
     val windowTaskId: Int get() = taskId
     val windowDisplayId: Int get() = displayId
 
-    /** Gives the hosted task the input focus on its own display. */
+    /**
+     * Touch on the window arrives through the overlay, so the system never sees a real tap on the
+     * virtual display and keeps the input focus on the main display. Ask for the focus explicitly:
+     * without it the app cannot take the IME and injected keys are dropped by the input dispatcher.
+     */
     fun requestFocus() {
         if (!shown || taskId <= 0 || displayId <= 0) return
-        if (windowFocused) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFocusRequest < 300L) return
+        lastFocusRequest = now
         val ok = TaskApi.focusTask(taskId)
         if (ok) {
-            MLog.i("focused task $taskId on display $displayId")
+            MLog.i("focus requested for task $taskId on display $displayId")
         } else {
             MLog.w("setFocusedTask($taskId) was rejected")
         }
