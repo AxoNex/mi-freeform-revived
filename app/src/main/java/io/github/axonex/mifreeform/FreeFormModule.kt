@@ -28,6 +28,7 @@ class FreeFormModule : XposedModule() {
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         val packageName = param.packageName
+        MLog.i("package loaded: " + packageName + " (process=" + param.isFirstPackage() + ")")
         if (packageName == Const.SYSTEMUI_PKG) {
             try {
                 HookSystemUi.install(this, param.defaultClassLoader)

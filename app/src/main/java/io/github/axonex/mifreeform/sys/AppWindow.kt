@@ -59,6 +59,7 @@ class AppWindow(
         private set
     private var missedPolls = 0
     private var graceUntil = 0L
+    private var imeLocalized = false
     private var lastOrientationChange = 0L
     private var orientating = false
     private var animator: ValueAnimator? = null
@@ -250,13 +251,10 @@ class AppWindow(
         lockRotation()
         TaskApi.setDisplayWindowingMode(displayId, WINDOWING_MODE_FULLSCREEN)
         MLog.i("virtual display $displayId ${displayW}x$displayH @$densityDpi")
-        // Keep the IME away until the user actually touches the window: asking for a local IME
-        // while the display has no task yet makes the keyboard process restart on a display it
-        // cannot attach to yet.
-        TaskApi.setImePolicy(
-            displayId,
-            if (config.showImeInWindow) TaskApi.IME_POLICY_HIDE else TaskApi.IME_POLICY_FALLBACK
-        )
+        // The IME may only be moved onto the display once the app task lives there; moving it
+        // earlier makes the keyboard process restart on a display it cannot attach to yet.
+        // updateTaskInfo() switches the policy to LOCAL on the first task it sees.
+        TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_FALLBACK)
         startTask()
         handler.post(pollTask)
     }
@@ -348,6 +346,15 @@ class AppWindow(
         if (topPkg != null) trackedPackage = topPkg
         userId = TaskApi.userId(info)
         if (topComp != null) topComponent = topComp
+        // Once the task actually lives on our display the IME can be moved here. Doing it any
+        // earlier restarts the keyboard on a display that has no window for it yet.
+        if (config.showImeInWindow && !imeLocalized && displayId > 0 &&
+            TaskApi.getImePolicy(displayId) != TaskApi.IME_POLICY_LOCAL
+        ) {
+            TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
+            imeLocalized = true
+            MLog.i("ime policy LOCAL on display $displayId")
+        }
         // Never steal the focus back from another display: a window only receives back actions
         // while the user is interacting with it, so the focus state is observed, not forced.
         val focused = id > 0 && Reflect.boolField(info, "isFocused", false)

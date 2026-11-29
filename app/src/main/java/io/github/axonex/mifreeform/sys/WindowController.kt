@@ -48,10 +48,10 @@ object WindowController {
         lastTouched = window
         lastTouchAt = SystemClock.uptimeMillis()
         publishBackDisplay()
-        if (focused !== window) {
-            focused = window
-            focus(window)
-        }
+        focused = window
+        // Re-apply on every touch: the window may have been created before its task existed, so
+        // the first attempt at claiming the IME can have been a no-op.
+        focus(window)
     }
 
     /**
