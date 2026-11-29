@@ -1,15 +1,21 @@
 package io.github.axonex.mifreeform.hook
 
-import android.content.Context
 import android.content.ContentResolver
+import android.content.Context
+import android.database.ContentObserver
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import io.github.libxposed.api.XposedModule
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
 import io.github.axonex.mifreeform.util.Reflect
+import java.util.concurrent.Executors
 
 /**
  * SystemUI hooks.
@@ -28,8 +34,21 @@ object HookSystemUi {
 
     private var installed = false
 
-    private var lastLoggedDisplay = -1
-    private var cachedResolver: ContentResolver? = null
+    /** Display that currently owns back, mirrored from Settings.Global by a content observer. */
+    @Volatile
+    private var backDisplay = 0
+
+    private var observing = false
+    private var resolver: ContentResolver? = null
+    private var appContext: Context? = null
+
+    /**
+     * Injecting a key into another display can block for seconds while the dispatcher is busy,
+     * and the hook runs on the SystemUI input thread: the injection has to happen off it.
+     */
+    private val injection = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MiFreeFormBack")
+    }
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
         if (installed) return
@@ -80,13 +99,13 @@ object HookSystemUi {
         try {
             module.hook(method).intercept { chain ->
                 // Only consume the gesture when a floating window currently owns the back
-                // action; everything else keeps using the platform path.
+                // action and its display still exists; everything else keeps the platform path.
                 val displayId = currentBackDisplay()
-                MLog.i("back gesture: hook fired, target display $displayId")
-                if (displayId > 0 && injectBack(displayId)) {
-                    MLog.i("back gesture: injected BACK into display $displayId")
+                if (displayId > 0 && displayUsable(displayId)) {
+                    queueBack(displayId)
                     null
                 } else {
+                    if (displayId > 0) MLog.w("back gesture: display $displayId is gone")
                     chain.proceed()
                 }
             }
@@ -96,32 +115,66 @@ object HookSystemUi {
         }
     }
 
-    /**
-     * Reads the display that currently owns the back action. system_server mirrors the value
-     * into Settings.Global; the shell process does not have enough access to read files under
-     * /data/system, but reading settings is something SystemUI does all the time.
-     */
+    /** Reads the display that owns the back action, refreshing the observer on first use. */
     private fun currentBackDisplay(): Int {
-        val display = settingsBackDisplay()
-        if (display != lastLoggedDisplay) {
-            lastLoggedDisplay = display
-            MLog.i("back state: display $display")
-        }
-        return display
+        ensureObserving()
+        return backDisplay
     }
 
-    private fun settingsBackDisplay(): Int {
-        cachedResolver?.let { resolver ->
-            val value = readGlobal(resolver)
-            if (value != null) return value
-            cachedResolver = null
+    private fun ensureObserving() {
+        if (observing) return
+        val context = context() ?: return
+        val contentResolver = context.contentResolver ?: return
+        resolver = contentResolver
+        val handler = Handler(Looper.getMainLooper())
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                refresh()
+            }
         }
+        try {
+            contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Const.BACK_STATE_SETTING),
+                false,
+                observer
+            )
+            observing = true
+        } catch (t: Throwable) {
+            MLog.w("failed to observe the back state: $t")
+        }
+        refresh()
+    }
+
+    private fun refresh() {
+        update(readGlobal() ?: 0)
+    }
+
+    private fun update(value: Int) {
+        val changed = value != backDisplay
+        backDisplay = value
+        if (changed) MLog.i("back state: display $value")
+    }
+
+    private fun readGlobal(): Int? {
+        val contentResolver = resolver ?: return null
+        return try {
+            Settings.Global.getInt(contentResolver, Const.BACK_STATE_SETTING, 0)
+        } catch (t: Throwable) {
+            MLog.w("failed to read the back state setting: $t")
+            null
+        }
+    }
+
+    /**
+     * SystemUI runs under its own uid, so the resolver has to come from its own package
+     * context: the "android" package context is rejected with
+     * "Package android does not belong to <systemui uid>" when reading settings.
+     */
+    private fun context(): Context? {
+        appContext?.let { return it }
         val threadClass = Reflect.cls("android.app.ActivityThread")
         val thread = threadClass?.let { Reflect.callStatic(it, "currentActivityThread") }
-        // SystemUI runs under its own uid, so the resolver has to come from its own package
-        // context: the "android" package context is rejected with
-        // "Package android does not belong to <systemui uid>" when reading settings.
-        val contexts = listOfNotNull(
+        val candidates = listOfNotNull(
             thread?.let {
                 val application = Reflect.call(it, "getApplication")
                 (application as? Context) ?: (application as? android.app.Application)?.applicationContext
@@ -129,24 +182,37 @@ object HookSystemUi {
             thread?.let { Reflect.call(it, "getSystemUiContext") as? Context },
             threadClass?.let { Reflect.callStatic(it, "currentApplication") as? Context }
         )
-        for (context in contexts) {
-            val resolver = context.contentResolver ?: continue
-            val value = readGlobal(resolver)
-            if (value != null) {
-                cachedResolver = resolver
-                return value
-            }
+        for (candidate in candidates) {
+            if (candidate.contentResolver == null) continue
+            appContext = candidate
+            return candidate
         }
         MLog.w("no context available to read the back state")
-        return 0
+        return null
     }
 
-    private fun readGlobal(resolver: android.content.ContentResolver): Int? {
-        return try {
-            Settings.Global.getInt(resolver, Const.BACK_STATE_SETTING, 0)
+    private fun displayUsable(displayId: Int): Boolean {
+        val context = context() ?: return false
+        val manager = context.getSystemService(DisplayManager::class.java) ?: return false
+        val display = try {
+            manager.getDisplay(displayId)
         } catch (t: Throwable) {
-            MLog.w("failed to read the back state setting: $t")
             null
+        } ?: return false
+        return display.state != Display.STATE_OFF
+    }
+
+    private fun queueBack(displayId: Int) {
+        try {
+            injection.execute {
+                if (injectBack(displayId)) {
+                    MLog.i("back gesture: injected BACK into display $displayId")
+                } else {
+                    MLog.w("back gesture: BACK injection into display $displayId failed")
+                }
+            }
+        } catch (t: Throwable) {
+            MLog.w("back gesture: could not queue the injection: $t")
         }
     }
 
