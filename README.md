@@ -70,8 +70,8 @@ APIs (`IActivityTaskManager`, `IWindowManager`, `IInputManager`, `UserHandle`, â
 through reflection so the module keeps working when a signature moves between platform versions.
 
 `system_server` publishes the display that currently owns the system back action to SystemUI in a
-`Settings.Global` entry mirrored to a small file under `/data/system` (the framework's remote
-preferences are read-only inside hooked processes). The gesture belongs to the last touched
+`Settings.Global` entry (the framework's remote preferences are read-only inside hooked processes,
+and SystemUI cannot read files under `/data/system`). The gesture belongs to the last touched
 window for eight seconds, or for as long as its task keeps the input focus. On startup the
 module also clears the `enable_freeform_support` setting that an earlier build left behind.
 

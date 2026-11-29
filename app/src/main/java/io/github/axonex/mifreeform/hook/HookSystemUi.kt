@@ -1,6 +1,7 @@
 package io.github.axonex.mifreeform.hook
 
 import android.content.Context
+import android.content.ContentResolver
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
@@ -9,7 +10,6 @@ import io.github.libxposed.api.XposedModule
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
 import io.github.axonex.mifreeform.util.Reflect
-import java.io.File
 
 /**
  * SystemUI hooks.
@@ -20,15 +20,16 @@ import java.io.File
  * process crashes with a null Display), so the gesture is intercepted before that request and
  * turned into a regular back key aimed at the floating window's display.
  *
- * The shell process learns which display owns back from a Settings.Global entry (with a file
- * under /data/system as a fallback); the framework's remote preferences are read-only inside
- * hooked processes, so they cannot carry a value written by system_server.
+ * The shell process learns which display owns back from a Settings.Global entry written by
+ * system_server; the framework's remote preferences are read-only inside hooked processes and
+ * the SystemUI process cannot read files under /data/system.
  */
 object HookSystemUi {
 
     private var installed = false
 
     private var lastLoggedDisplay = -1
+    private var cachedResolver: ContentResolver? = null
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
         if (installed) return
@@ -97,10 +98,11 @@ object HookSystemUi {
 
     /**
      * Reads the display that currently owns the back action. system_server mirrors the value
-     * into Settings.Global and a file under /data/system, both of which are readable here.
+     * into Settings.Global; the shell process does not have enough access to read files under
+     * /data/system, but reading settings is something SystemUI does all the time.
      */
     private fun currentBackDisplay(): Int {
-        val display = settingsBackDisplay() ?: fileBackDisplay()
+        val display = settingsBackDisplay()
         if (display != lastLoggedDisplay) {
             lastLoggedDisplay = display
             MLog.i("back state: display $display")
@@ -108,23 +110,30 @@ object HookSystemUi {
         return display
     }
 
-    private fun settingsBackDisplay(): Int? {
-        return try {
-            val threadClass = Reflect.cls("android.app.ActivityThread") ?: return null
-            val thread = Reflect.callStatic(threadClass, "currentActivityThread") ?: return null
-            val context = Reflect.call(thread, "getSystemContext") as? Context ?: return null
-            Settings.Global.getInt(context.contentResolver, Const.BACK_STATE_SETTING, 0)
-        } catch (t: Throwable) {
-            MLog.w("failed to read the back state setting: $t")
-            null
+    private fun settingsBackDisplay(): Int {
+        cachedResolver?.let { return readGlobal(it) }
+        val threadClass = Reflect.cls("android.app.ActivityThread")
+        val thread = threadClass?.let { Reflect.callStatic(it, "currentActivityThread") }
+        val contexts = listOfNotNull(
+            thread?.let { Reflect.call(it, "getSystemUiContext") as? Context },
+            thread?.let { Reflect.call(it, "getSystemContext") as? Context },
+            threadClass?.let { Reflect.callStatic(it, "currentApplication") as? Context }
+        )
+        for (context in contexts) {
+            val resolver = context.contentResolver ?: continue
+            cachedResolver = resolver
+            return readGlobal(resolver)
         }
+        MLog.w("no context available to read the back state")
+        return 0
     }
 
-    private fun fileBackDisplay(): Int {
+    private fun readGlobal(resolver: android.content.ContentResolver): Int {
         return try {
-            File(Const.BACK_STATE_FILE).readText().trim().toIntOrNull() ?: 0
+            Settings.Global.getInt(resolver, Const.BACK_STATE_SETTING, 0)
         } catch (t: Throwable) {
-            MLog.w("failed to read the back state file: $t")
+            MLog.w("failed to read the back state setting: $t")
+            cachedResolver = null
             0
         }
     }

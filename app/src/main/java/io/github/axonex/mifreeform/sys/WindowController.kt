@@ -15,7 +15,6 @@ import io.github.axonex.mifreeform.config.Config
 import io.github.axonex.mifreeform.config.ConfigStore
 import io.github.axonex.mifreeform.util.Const
 import io.github.axonex.mifreeform.util.MLog
-import java.io.File
 
 /**
  * system_server side entry point: receives requests from the module UI and from the
@@ -120,19 +119,14 @@ object WindowController {
     }
 
     /**
-     * Publishes the display that owns the system back action. The value is written to a file
-     * under /data/system and mirrored into a Settings.Global entry: both are readable by the
-     * SystemUI hook, while the framework's remote preferences are read-only in hooked processes.
+     * Publishes the display that owns the system back action. The value travels through a
+     * Settings.Global entry: remote preferences are read-only in hooked processes, and the
+     * SystemUI process cannot read files under /data/system.
      */
     private fun publishBackDisplay(force: Boolean = false) {
         val display = backDisplay()
         if (!force && display == lastPublishedDisplay) return
         lastPublishedDisplay = display
-        try {
-            File(Const.BACK_STATE_FILE).writeText(display.toString())
-        } catch (t: Throwable) {
-            MLog.w("failed to write the back state file: $t")
-        }
         try {
             Sys.context?.let {
                 Settings.Global.putInt(it.contentResolver, Const.BACK_STATE_SETTING, display)

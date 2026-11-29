@@ -268,8 +268,25 @@ class AppWindow(
 
     private fun startTask() {
         if (taskId > 0) {
-            if (!moveTaskHere(taskId)) {
-                MLog.w("moveRootTaskToDisplay($taskId, $displayId) failed, starting activity")
+            val id = taskId
+            // A task opened from Recents may still be the resumed task under the Recents
+            // overlay. Relocating it in the middle of that transition leaves the shell with a
+            // stale leash on the main display (the app appears outside the window and Recents
+            // can end up with a blank card), so let the app come to the front first.
+            if (TaskApi.taskOnDisplay(id, 0)) {
+                MLog.i("task $id is still on the main display, bringing it forward first")
+                TaskApi.focusTask(id)
+                handler.postDelayed({
+                    if (!shown) return@postDelayed
+                    if (!moveTaskHere(id)) {
+                        MLog.w("moveRootTaskToDisplay($id, $displayId) failed, starting activity")
+                        cmd.component?.let { startComponent(it) }
+                    }
+                }, 350L)
+                return
+            }
+            if (!moveTaskHere(id)) {
+                MLog.w("moveRootTaskToDisplay($id, $displayId) failed, starting activity")
                 cmd.component?.let { startComponent(it) }
             }
             return
@@ -293,6 +310,14 @@ class AppWindow(
             TaskApi.focusTask(id)
             graceUntil = SystemClock.uptimeMillis() + 1500L
             handler.postDelayed({ focusIfNeeded() }, 200L)
+            // Verify asynchronously: a move can be accepted and still not relocate the task.
+            handler.postDelayed({
+                if (shown && taskId == id && !TaskApi.taskOnDisplay(id, displayId)) {
+                    MLog.w("task $id is not on display $displayId 800ms after the move")
+                }
+            }, 800L)
+        } else {
+            MLog.w("moveRootTaskToDisplay($id, $displayId) was rejected")
         }
         return moved
     }
@@ -490,7 +515,11 @@ class AppWindow(
             // Always hand the task back before the display disappears: releasing a virtual
             // display under a live task is what made the task and its recents card vanish.
             val id = taskId
-            if (moveTaskBack) {
+            // Maximize already moved the task to the main display; moving it again would only
+            // make the platform throw "to its current taskDisplayArea".
+            if (!TaskApi.taskOnDisplay(id, displayId)) {
+                MLog.i("task $id already left display $displayId, not moving it again")
+            } else if (moveTaskBack) {
                 TaskApi.moveTaskToDisplay(id, 0)
                 TaskApi.focusTask(id)
                 MLog.i("moved task $id back to the main display and focused it")
