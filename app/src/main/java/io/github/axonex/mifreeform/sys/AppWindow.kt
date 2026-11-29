@@ -102,6 +102,11 @@ class AppWindow(
 
     val windowTaskId: Int get() = taskId
     val windowDisplayId: Int get() = displayId
+
+    /** Gives the hosted task the input focus on its own display. */
+    fun requestFocus() {
+        if (shown && taskId > 0) TaskApi.focusTask(taskId)
+    }
     val isShownState: Boolean get() = shown
 
     init {
@@ -440,12 +445,20 @@ class AppWindow(
         } catch (t: Throwable) {
             MLog.w("removeView failed: $t")
         }
-        try {
-            virtualDisplay?.release()
-        } catch (t: Throwable) {
-            MLog.w("virtual display release failed: $t")
-        }
+        // Hand the IME back to the main display and give it a moment to detach before the
+        // display disappears: tearing a display down under a live IME session makes it crash.
+        if (displayId > 0) TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_FALLBACK)
+        val released = virtualDisplay
         virtualDisplay = null
+        if (released != null) {
+            handler.postDelayed({
+                try {
+                    released.release()
+                } catch (t: Throwable) {
+                    MLog.w("virtual display release failed: $t")
+                }
+            }, 300L)
+        }
         displayId = -1
         WindowController.onWindowClosed(this)
     }

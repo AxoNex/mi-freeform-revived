@@ -148,9 +148,11 @@ class FreeFormView(
             )
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             menuLayer = layer
+            requestLayout()
         } else {
             menuLayer?.let { removeView(it) }
             menuLayer = null
+            requestLayout()
         }
     }
 
@@ -227,6 +229,12 @@ class FreeFormView(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(bottomBarHeight, MeasureSpec.EXACTLY)
         )
+        // The menu overlay is a plain FrameLayout child, but this view lays its children out by
+        // hand, so it has to be measured and positioned here as well.
+        menuLayer?.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+        )
         setMeasuredDimension(width, height)
     }
 
@@ -237,6 +245,7 @@ class FreeFormView(
         topBar.layout(0, 0, width, topBarHeight)
         preview.layout(0, topBarHeight, width, topBarHeight + previewHeight)
         bottomBar.layout(0, topBarHeight + previewHeight, width, height)
+        menuLayer?.layout(0, 0, width, height)
     }
 
     // ------------------------------------------------------------------ top bar

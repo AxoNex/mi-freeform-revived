@@ -34,10 +34,33 @@ object WindowController {
     @Volatile
     private var lastTouchAt = 0L
 
-    /** Remembers which floating window the user interacted with last. */
+    @Volatile
+    private var focused: AppWindow? = null
+
+    /** Remembers which floating window the user interacted with last and makes it the focus. */
     fun noteTouch(window: AppWindow) {
         lastTouched = window
         lastTouchAt = SystemClock.uptimeMillis()
+        if (focused !== window) {
+            focused = window
+            focus(window)
+        }
+    }
+
+    /**
+     * Gives [window] the input focus on its display and lets only that display host the IME.
+     * Several displays claiming the IME at once is what made the keyboard crash when windows
+     * were switched.
+     */
+    private fun focus(window: AppWindow) {
+        window.requestFocus()
+        if (!ConfigStore.current.showImeInWindow) return
+        for (w in windows) {
+            TaskApi.setImePolicy(
+                w.windowDisplayId,
+                if (w === window) TaskApi.IME_POLICY_LOCAL else TaskApi.IME_POLICY_FALLBACK
+            )
+        }
     }
 
     /**
@@ -120,6 +143,7 @@ object WindowController {
         windows.add(window)
         try {
             window.show()
+            noteTouch(window)
         } catch (t: Throwable) {
             windows.remove(window)
             MLog.e("failed to show window", t)
@@ -143,6 +167,7 @@ object WindowController {
         windows.add(window)
         try {
             window.show()
+            noteTouch(window)
         } catch (t: Throwable) {
             windows.remove(window)
             MLog.e("failed to show current window", t)
@@ -193,6 +218,7 @@ object WindowController {
 
     fun onWindowClosed(window: AppWindow) {
         if (lastTouched === window) lastTouched = null
+        if (focused === window) focused = null
         mainHandler.post { windows.remove(window) }
     }
 
@@ -202,9 +228,12 @@ object WindowController {
      */
     fun raise(window: AppWindow) {
         if (!window.isShownState || !windows.contains(window)) return
-        if (windows.lastOrNull() === window) return
-        windows.remove(window)
-        windows.add(window)
-        window.bringToFront()
+        if (windows.lastOrNull() !== window) {
+            windows.remove(window)
+            windows.add(window)
+            window.bringToFront()
+        }
+        focused = window
+        focus(window)
     }
 }
