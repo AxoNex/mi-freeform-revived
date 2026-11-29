@@ -108,8 +108,9 @@ object WindowController {
     fun backDisplay(): Int {
         val window = lastTouched ?: return 0
         if (!window.isShownState || window.windowDisplayId <= 0) return 0
-        val recent = SystemClock.uptimeMillis() - lastTouchAt < BACK_TARGET_MS
-        if (!recent && !window.windowFocused) return 0
+        // A task stays "focused" on its own display even while the user is using the main
+        // display, so focus cannot keep the back action for long: only a recent touch can.
+        if (SystemClock.uptimeMillis() - lastTouchAt >= BACK_TARGET_MS) return 0
         return window.windowDisplayId
     }
 
