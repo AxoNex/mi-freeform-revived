@@ -19,7 +19,6 @@
     <string name="windowfy_start">Start a new instance</string>
     <string name="windowfy_auto">Automatic</string>
     <string name="use_surface_view">Use SurfaceView instead of TextureView</string>
-    <string name="ime_in_window">Keep input method inside the window</string>
     <string name="recents_back_home">Go back to home after opening from Recents</string>
     <string name="save">Save</string>
     <string name="saved">Settings sent to the module</string>

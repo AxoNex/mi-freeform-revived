@@ -28,7 +28,6 @@ class SettingsActivity : Activity() {
     private lateinit var width: EditText
     private lateinit var windowfy: RadioGroup
     private lateinit var surfaceView: CheckBox
-    private lateinit var imeInWindow: CheckBox
     private lateinit var recentsBackHome: CheckBox
 
     private val configReceiver = object : BroadcastReceiver() {
@@ -75,7 +74,6 @@ class SettingsActivity : Activity() {
         root.addView(windowfy)
 
         surfaceView = checkBox(root, R.string.use_surface_view)
-        imeInWindow = checkBox(root, R.string.ime_in_window)
         recentsBackHome = checkBox(root, R.string.recents_back_home)
 
         root.addView(Button(this).apply {
@@ -96,7 +94,6 @@ class SettingsActivity : Activity() {
             flags = Config.DEFAULT_FLAGS,
             windowfy = windowfy.indexOfChild(findViewById(windowfy.checkedRadioButtonId)).coerceIn(0, 2),
             surfaceView = surfaceView.isChecked,
-            showImeInWindow = imeInWindow.isChecked,
             recentsBackHome = recentsBackHome.isChecked,
             windowScalePercent = width.text.toString().toIntOrNull()
                 ?.coerceIn(Config.MIN_SCALE_PERCENT, Config.MAX_SCALE_PERCENT)
@@ -114,7 +111,6 @@ class SettingsActivity : Activity() {
         val index = config.windowfy.coerceIn(0, 2)
         windowfy.check(windowfy.getChildAt(index).id)
         surfaceView.isChecked = config.surfaceView
-        imeInWindow.isChecked = config.showImeInWindow
         recentsBackHome.isChecked = config.recentsBackHome
     }
 

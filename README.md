@@ -89,7 +89,6 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 | `windowfy` | 0 | 0 = move the existing task, 1 = start a new instance, 2 = automatic |
 | `surfaceView` | false | render into a `SurfaceView` instead of a `TextureView` |
 | `recentsBackHome` | false | press HOME after opening a window from Recents |
-| `showImeInWindow` | true | give the IME to the window's virtual display once the app task has settled there, so the keyboard is not moved while it is attaching |
 | `windowScalePercent` | 55 | initial window width as a percentage of the screen; the height follows the display aspect ratio |
 
 ## Limitations
@@ -106,8 +105,7 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
 * The window overlay itself is not focusable, so the on-screen navigation bar is drawn by the
   main display and system back gestures stay with the main display. Back, rotate and window
   resizing live in the window chrome: the ⋮ menu has *Back* and *Rotate* buttons.
-* The IME is handed to a window's display as the display is created (the pre-rewrite behaviour)
-  and stays there until the window closes.
+* The keyboard always stays on the main display. Giving a window's display its own IME makes IMMS build a second keyboard window context, and the configuration change reaches the keyboard before that window is attached, which crashes some IMEs. The app in the window still owns the input connection, so typing goes to the window while the keyboard is drawn on the main display.
 * The virtual display is pinned to fullscreen (`IWindowManager#setWindowingMode`) so apps never
   fall back to the Android 17 desktop/taskbar shell inside a window.
 * Android 17 changes the argument lists of several hidden interfaces; all calls degrade to a

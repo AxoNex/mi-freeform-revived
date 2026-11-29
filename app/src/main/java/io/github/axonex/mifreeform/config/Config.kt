@@ -16,7 +16,6 @@ data class Config(
     var windowfy: Int = 0,
     var surfaceView: Boolean = false,
     var recentsBackHome: Boolean = false,
-    var showImeInWindow: Boolean = true,
     /**
      * Initial window size as a percentage of the real screen width. The window keeps the
      * screen aspect ratio, so this single value also determines its height.
@@ -31,7 +30,6 @@ data class Config(
         put("windowfy", windowfy)
         put("surfaceView", surfaceView)
         put("recentsBackHome", recentsBackHome)
-        put("showImeInWindow", showImeInWindow)
         put("windowScalePercent", windowScalePercent)
     }.toString()
 
@@ -42,7 +40,6 @@ data class Config(
         windowfy = other.windowfy
         surfaceView = other.surfaceView
         recentsBackHome = other.recentsBackHome
-        showImeInWindow = other.showImeInWindow
         windowScalePercent = other.windowScalePercent
     }
 
@@ -77,7 +74,6 @@ data class Config(
                 c.windowfy = o.optInt("windowfy", c.windowfy)
                 c.surfaceView = o.optBoolean("surfaceView", c.surfaceView)
                 c.recentsBackHome = o.optBoolean("recentsBackHome", c.recentsBackHome)
-                c.showImeInWindow = o.optBoolean("showImeInWindow", c.showImeInWindow)
                 c.windowScalePercent = o.optInt("windowScalePercent", c.windowScalePercent)
                     .coerceIn(MIN_SCALE_PERCENT, MAX_SCALE_PERCENT)
                 if (o.optInt("configVersion", 1) < CONFIG_VERSION) migrateLegacy(c, o)

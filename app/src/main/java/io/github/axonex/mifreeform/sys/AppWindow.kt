@@ -80,8 +80,6 @@ class AppWindow(
     private var resizingLeft = false
 
     private var capsuleStartW = 0
-    private var imeClaimScheduled = false
-    private var imeLocalized = false
 
     private val dpPx: (Int) -> Int = { (it * density).toInt() }
     private val topBarHeight = dpPx(18)
@@ -261,11 +259,12 @@ class AppWindow(
         lockRotation()
         TaskApi.setDisplayWindowingMode(displayId, WINDOWING_MODE_FULLSCREEN)
         MLog.i("virtual display $displayId ${displayW}x$displayH @$densityDpi")
-        // Keep the keyboard on the main display until the task has actually settled on this
-        // display: moving the IME to a display that has no window yet makes IMMS rebuild the
-        // keyboard's window context while it is still attaching, which crashes some IMEs.
+        // Keep the keyboard on the main display. Giving the display its own IME makes IMMS build a
+        // second keyboard window context, and the configuration change reaches the keyboard before
+        // that window is attached, which crashes some IMEs. The keyboard is usable from the window
+        // all the same: it renders on the main display and its connection still belongs to the app.
         TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_FALLBACK)
-        MLog.i("ime: display $displayId stays on the fallback display for now")
+        MLog.i("ime: display $displayId uses the keyboard of the main display")
         startTask()
         handler.post(pollTask)
     }
@@ -343,21 +342,6 @@ class AppWindow(
         TaskApi.startActivityOnDisplay(context, component, displayId, userId)
     }
 
-    /**
-     * Give the IME to this display once the app really has a window on it. Waiting for the task
-     * transition to finish keeps IMMS from rebuilding the keyboard window context while the
-     * keyboard is still attaching, which is what crashed the LeanType keyboard before.
-     */
-    private fun scheduleImeClaim() {
-        if (!config.showImeInWindow || imeClaimScheduled) return
-        imeClaimScheduled = true
-        handler.postDelayed({
-            if (!shown || displayId <= 0 || imeLocalized) return@postDelayed
-            TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_LOCAL)
-            imeLocalized = true
-            MLog.i("ime policy LOCAL on display $displayId (task settled)")
-        }, 800L)
-    }
 
     private fun updateTaskInfo() {
         if (displayId < 0) return
@@ -396,7 +380,6 @@ class AppWindow(
             taskId = id
         }
         if (topPkg != null) trackedPackage = topPkg
-        scheduleImeClaim()
         userId = TaskApi.userId(info)
         if (topComp != null) topComponent = topComp
         // Never steal the focus back from another display: a window only receives back actions

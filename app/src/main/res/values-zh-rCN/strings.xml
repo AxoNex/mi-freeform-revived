@@ -19,7 +19,6 @@
     <string name="windowfy_start">启动新实例</string>
     <string name="windowfy_auto">自动</string>
     <string name="use_surface_view">使用 SurfaceView 替代 TextureView</string>
-    <string name="ime_in_window">输入法保留在小窗内</string>
     <string name="recents_back_home">从最近任务打开后返回桌面</string>
     <string name="save">保存</string>
     <string name="saved">设置已发送到模块</string>

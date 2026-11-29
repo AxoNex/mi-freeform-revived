@@ -19,7 +19,6 @@
     <string name="windowfy_start">啟動新執行個體</string>
     <string name="windowfy_auto">自動</string>
     <string name="use_surface_view">使用 SurfaceView 取代 TextureView</string>
-    <string name="ime_in_window">輸入法保留在子母畫面內</string>
     <string name="recents_back_home">從最近使用的工作開啟後返回桌面</string>
     <string name="save">儲存</string>
     <string name="saved">設定已傳送到模組</string>
