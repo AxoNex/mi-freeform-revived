@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import io.github.axonex.mifreeform.config.Config
 import io.github.axonex.mifreeform.config.ConfigStore
@@ -22,6 +23,9 @@ object WindowController {
 
     private const val MAX_WINDOWS = 8
 
+    /** How long a touched window keeps owning the system back action. */
+    private const val BACK_TARGET_MS = 8_000L
+
     private val windows = ArrayList<AppWindow>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var started = false
@@ -31,11 +35,19 @@ object WindowController {
     private var lastTouched: AppWindow? = null
 
     @Volatile
+    private var lastTouchAt = 0L
+
+    @Volatile
     private var focused: AppWindow? = null
+
+    @Volatile
+    private var lastPublishedDisplay = -1
 
     /** Remembers which floating window the user interacted with last and makes it the focus. */
     fun noteTouch(window: AppWindow) {
         lastTouched = window
+        lastTouchAt = SystemClock.uptimeMillis()
+        publishBackDisplay()
         if (focused !== window) {
             focused = window
             focus(window)
@@ -48,6 +60,7 @@ object WindowController {
      * were switched.
      */
     private fun focus(window: AppWindow) {
+        if (window.windowTaskId <= 0) return
         window.requestFocus()
         if (!ConfigStore.current.showImeInWindow) return
         val displayId = window.windowDisplayId
@@ -64,22 +77,71 @@ object WindowController {
     fun onWindowFocusChanged(window: AppWindow, focused: Boolean) {
         if (focused) {
             lastTouched = window
-        } else if (lastTouched === window) {
+            lastTouchAt = SystemClock.uptimeMillis()
+        } else if (lastTouched === window && !window.windowFocused) {
+            // The user moved on to another display: stop taking the system back action at once
+            // instead of waiting for the grace period to run out.
             lastTouched = null
         }
+        publishBackDisplay()
     }
 
     /**
-     * Window that should receive the system back action. The platform routes the gesture/button
+     * Display that should receive the system back action. The platform routes the gesture/button
      * back to the focused window of the default display, which is never one of our overlays, so
-     * the system hook reroutes it here. The last touched window wins; otherwise the topmost
-     * window is used so that back still works inside a freshly opened window.
+     * the hooks reroute it here. The last touched (or focused) window wins for a short while;
+     * after that the default display keeps the action.
      */
+    fun backDisplay(): Int {
+        val window = lastTouched ?: return 0
+        if (!window.isShownState || window.windowDisplayId <= 0) return 0
+        val recent = SystemClock.uptimeMillis() - lastTouchAt < BACK_TARGET_MS
+        if (!recent && !window.windowFocused) return 0
+        return window.windowDisplayId
+    }
+
     fun backTarget(): AppWindow? {
-        val touched = lastTouched
-        if (touched == null) return null
-        if (!touched.isShownState || !touched.windowFocused || touched.windowDisplayId <= 0) return null
-        return touched
+        val window = lastTouched ?: return null
+        return if (backDisplay() == window.windowDisplayId) window else null
+    }
+
+    /**
+     * Publishes the display that owns the system back action to the SystemUI hook. Only changes
+     * are broadcast, plus explicit requests from a freshly (re)started SystemUI.
+     */
+    private fun publishBackDisplay(force: Boolean = false) {
+        val display = backDisplay()
+        if (!force && display == lastPublishedDisplay) return
+        lastPublishedDisplay = display
+        val context = Sys.context ?: return
+        val intent = Intent(Const.ACTION_BACK_STATE).apply {
+            setPackage(Const.SYSTEMUI_PKG)
+            putExtra(Const.EXTRA_DISPLAY, display)
+        }
+        try {
+            context.sendBroadcast(intent)
+        } catch (t: Throwable) {
+            MLog.w("back state broadcast failed: $t")
+        }
+    }
+
+    /** Keeps the published back display from going stale when nothing touches a window. */
+    private val expireBackDisplay = object : Runnable {
+        override fun run() {
+            publishBackDisplay()
+            if (started) mainHandler.postDelayed(this, 2_000L)
+        }
+    }
+
+    /** Called by [TaskMonitor] when the platform reports a task change. */
+    fun onSystemTaskEvent() {
+        for (window in snapshot()) {
+            try {
+                window.refreshFromSystem()
+            } catch (t: Throwable) {
+                MLog.w("task refresh failed: $t")
+            }
+        }
     }
 
     /** Copy of the window list; hooks read it from binder threads. */
@@ -100,6 +162,8 @@ object WindowController {
                 context.registerReceiver(receiver, filter, null, mainHandler)
             }
             MLog.i("window controller ready")
+            TaskMonitor.start()
+            mainHandler.postDelayed(expireBackDisplay, 2_000L)
         } catch (t: Throwable) {
             MLog.e("failed to register window controller receiver", t)
         }
@@ -117,6 +181,7 @@ object WindowController {
                     Const.ACTION_GET_STATE -> replyState()
                     Const.ACTION_UPDATE_CONFIG -> updateConfig(i)
                     Const.ACTION_OPEN_APP_LIST -> openAppList()
+                    Const.ACTION_GET_BACK_STATE -> publishBackDisplay(true)
                 }
             } catch (t: Throwable) {
                 MLog.e("failed handling " + i.action, t)
@@ -231,6 +296,7 @@ object WindowController {
     fun onWindowClosed(window: AppWindow) {
         if (lastTouched === window) lastTouched = null
         if (focused === window) focused = null
+        publishBackDisplay()
         mainHandler.post { synchronized(windows) { windows.remove(window) } }
     }
 

@@ -95,13 +95,22 @@ class AppWindow(
     private val pollTask = object : Runnable {
         override fun run() {
             if (!shown) return
-            try {
-                updateTaskInfo()
-                checkRotation()
-            } catch (t: Throwable) {
-                MLog.w("poll failed: $t")
-            }
-            if (shown) handler.postDelayed(this, 700L)
+            refreshFromSystem()
+            if (shown) handler.postDelayed(this, 2_000L)
+        }
+    }
+
+    /**
+     * Re-reads the task state. Called by the platform task callbacks (through [TaskMonitor])
+     * and, as a safety net, by the slow poll above.
+     */
+    fun refreshFromSystem() {
+        if (!shown) return
+        try {
+            updateTaskInfo()
+            checkRotation()
+        } catch (t: Throwable) {
+            MLog.w("task refresh failed: $t")
         }
     }
 
@@ -471,9 +480,9 @@ class AppWindow(
         } catch (t: Throwable) {
             MLog.w("removeView failed: $t")
         }
-        // Hand the IME back to the main display and give it a moment to detach before the
-        // display disappears: tearing a display down under a live IME session makes it crash.
-        if (displayId > 0) TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_FALLBACK)
+        // Hand the IME back before the display disappears: tearing a display down under a live
+        // IME session makes the keyboard process crash while it handles the configuration change.
+        if (displayId > 0) TaskApi.setImePolicy(displayId, TaskApi.IME_POLICY_HIDE)
         val released = virtualDisplay
         virtualDisplay = null
         if (released != null) {
@@ -483,7 +492,7 @@ class AppWindow(
                 } catch (t: Throwable) {
                     MLog.w("virtual display release failed: $t")
                 }
-            }, 300L)
+            }, 500L)
         }
         displayId = -1
         WindowController.onWindowClosed(this)

@@ -27,49 +27,6 @@ object HookSystem {
         hookBroadcastCheck(module, classLoader, "com.android.server.am.BroadcastController")
         hookBroadcastCheck(module, classLoader, "com.android.server.am.ActivityManagerService")
         hookInputInjection(module, classLoader)
-        hookBackNavigation(module, classLoader)
-    }
-
-    /**
-     * Predictive back (gesture navigation) never passes through input injection: SystemUI asks
-     * ActivityTaskManagerService for a back navigation, and the window manager picks the focused
-     * window of [BackAnimationAdapter.mOriginDisplayId]. Pointing that display at the floating
-     * window makes the gesture back the window's app instead of the app on the default display.
-     */
-    private fun hookBackNavigation(module: XposedModule, classLoader: ClassLoader) {
-        val cls = Reflect.cls("com.android.server.wm.BackNavigationController", classLoader)
-        if (cls == null) {
-            MLog.w("BackNavigationController not found")
-            return
-        }
-        val method = cls.declaredMethods.firstOrNull {
-            it.name == "startBackNavigation" && it.parameterCount == 2
-        }
-        if (method == null) {
-            MLog.w("BackNavigationController.startBackNavigation not found")
-            return
-        }
-        try {
-            module.hook(method).intercept { chain ->
-                val adapter = chain.getArg(1)
-                val target = WindowController.backTarget()
-                if (adapter != null && target != null) {
-                    val origin = (Reflect.field(adapter, "mOriginDisplayId") as? Int) ?: -1
-                    val displayId = target.windowDisplayId
-                    if (origin != displayId) {
-                        // This hook runs inside the window manager global lock; calling back into
-                        // ActivityTaskManager here would deadlock, so only the parcelable is
-                        // changed. The window's task was already focused when it was touched.
-                        Reflect.setField(adapter, "mOriginDisplayId", displayId)
-                        MLog.i("back gesture: origin display $origin -> $displayId")
-                    }
-                }
-                chain.proceed()
-            }
-            MLog.i("hooked BackNavigationController.startBackNavigation")
-        } catch (t: Throwable) {
-            MLog.w("failed to hook startBackNavigation: $t")
-        }
     }
 
     /**
