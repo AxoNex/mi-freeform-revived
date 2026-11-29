@@ -525,6 +525,10 @@ class AppWindow(
 
     // ------------------------------------------------------------------ FreeFormView.Host
 
+    override fun onWindowTouch() {
+        if (shown) WindowController.noteTouch(this)
+    }
+
     override fun onWindowDrag(dx: Float, dy: Float) {
         if (!shown) return
         posX = (posX + dx).coerceIn(0f, max(0f, (screenW - contentW).toFloat()))

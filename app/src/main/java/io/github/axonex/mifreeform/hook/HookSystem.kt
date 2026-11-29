@@ -1,6 +1,8 @@
 package io.github.axonex.mifreeform.hook
 
 import android.content.Intent
+import android.view.InputEvent
+import android.view.KeyEvent
 import io.github.libxposed.api.XposedModule
 import io.github.axonex.mifreeform.sys.Sys
 import io.github.axonex.mifreeform.sys.WindowController
@@ -24,6 +26,52 @@ object HookSystem {
         hookSystemReady(module, classLoader)
         hookBroadcastCheck(module, classLoader, "com.android.server.am.BroadcastController")
         hookBroadcastCheck(module, classLoader, "com.android.server.am.ActivityManagerService")
+        hookInputInjection(module, classLoader)
+    }
+
+    /**
+     * The navigation bar injects the back gesture/button through InputManagerService with the
+     * default display. While one of our windows was touched recently, reroute that back action
+     * to the display of the window instead.
+     */
+    private fun hookInputInjection(module: XposedModule, classLoader: ClassLoader) {
+        val ims = Reflect.cls("com.android.server.input.InputManagerService", classLoader)
+        if (ims == null) {
+            MLog.w("InputManagerService not found")
+            return
+        }
+        val method = ims.declaredMethods.firstOrNull {
+            it.name == "injectInputEvent" && it.parameterCount == 2 &&
+                it.parameterTypes[0] == InputEvent::class.java
+        }
+        if (method == null) {
+            MLog.w("InputManagerService.injectInputEvent(InputEvent,int) not found")
+            return
+        }
+        try {
+            module.hook(method).intercept { chain ->
+                val event = chain.getArg(0) as? InputEvent
+                // The second parameter is the injection mode, not a display id: the service
+                // forwards the event to the display carried by the event itself.
+                val eventDisplayId = event?.let { Reflect.call(it, "getDisplayId") as? Int } ?: -1
+                val onMainDisplay = eventDisplayId == 0
+                val target = if (onMainDisplay && event is KeyEvent &&
+                    event.keyCode == KeyEvent.KEYCODE_BACK
+                ) {
+                    WindowController.backTarget()
+                } else {
+                    null
+                }
+                if (target != null) {
+                    Reflect.call(event, "setDisplayId", target.windowDisplayId)
+                    MLog.i("back rerouted to display " + target.windowDisplayId)
+                }
+                chain.proceed()
+            }
+            MLog.i("hooked InputManagerService.injectInputEvent")
+        } catch (t: Throwable) {
+            MLog.w("failed to hook injectInputEvent: $t")
+        }
     }
 
     private fun hookSystemReady(module: XposedModule, classLoader: ClassLoader) {

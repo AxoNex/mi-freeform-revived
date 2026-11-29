@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import io.github.axonex.mifreeform.config.Config
 import io.github.axonex.mifreeform.config.ConfigStore
@@ -26,6 +27,30 @@ object WindowController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var started = false
     private var lastRequestTaskId = -1
+
+    @Volatile
+    private var lastTouched: AppWindow? = null
+
+    @Volatile
+    private var lastTouchAt = 0L
+
+    /** Remembers which floating window the user interacted with last. */
+    fun noteTouch(window: AppWindow) {
+        lastTouched = window
+        lastTouchAt = SystemClock.uptimeMillis()
+    }
+
+    /**
+     * Window that should receive the system back action. The platform routes the gesture/button
+     * back to the focused window of the default display, which is never one of our overlays, so
+     * the system hook reroutes it here while one of our windows was touched recently.
+     */
+    fun backTarget(): AppWindow? {
+        val window = lastTouched ?: return null
+        if (SystemClock.uptimeMillis() - lastTouchAt > 15000L) return null
+        if (!window.isShownState || window.windowDisplayId <= 0) return null
+        return window
+    }
 
     fun ensureStarted() {
         if (started) return
@@ -167,6 +192,7 @@ object WindowController {
     }
 
     fun onWindowClosed(window: AppWindow) {
+        if (lastTouched === window) lastTouched = null
         mainHandler.post { windows.remove(window) }
     }
 

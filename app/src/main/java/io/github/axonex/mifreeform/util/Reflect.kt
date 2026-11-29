@@ -28,9 +28,17 @@ object Reflect {
 
     fun asInterface(binder: IBinder?, ifaceName: String): Any? {
         if (binder == null) return null
+        try {
+            val iface = Class.forName(ifaceName, false, null)
+            val direct = iface.methods.firstOrNull {
+                it.name == "asInterface" && it.parameterCount == 1 && java.lang.reflect.Modifier.isStatic(it.modifiers)
+            }
+            if (direct != null) return direct.invoke(null, binder)
+        } catch (_: Throwable) {
+        }
         return try {
-            val c = Class.forName(ifaceName, false, null)
-            c.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
+            val stub = Class.forName("$ifaceName\$Stub", false, null)
+            stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
         } catch (t: Throwable) {
             MLog.w("asInterface($ifaceName) failed: " + t)
             null

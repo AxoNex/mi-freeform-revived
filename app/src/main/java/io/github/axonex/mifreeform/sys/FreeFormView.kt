@@ -42,6 +42,7 @@ class FreeFormView(
 ) : FrameLayout(context) {
 
     interface Host {
+        fun onWindowTouch()
         fun onWindowDrag(dx: Float, dy: Float)
         fun onRaise()
         fun onDotsTapped()
@@ -166,6 +167,7 @@ class FreeFormView(
             hideMenu()
             return true
         }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) host.onWindowTouch()
         return super.dispatchTouchEvent(ev)
     }
 
