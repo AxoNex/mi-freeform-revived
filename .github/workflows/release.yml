@@ -1,0 +1,163 @@
+name: Release
+
+# Pushing a v<versionName> tag (for example v1.0.0) triggers:
+# 1. a check that the tag matches versionName in app/build.gradle.kts
+# 2. a release-signed APK build using the CI keystore
+# 3. release notes with a module information table and a clickable changelog
+# 4. gh release create with the APK and its .sha256
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # Full history and tags are needed for the changelog range.
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        run: |
+          # Hosted runners ship an Android SDK; android-actions/setup-android is
+          # not used because the current SDK repository no longer has a "tools"
+          # package and that action fails on it.
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under ${SDK}/cmdline-tools"
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK}" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" || {
+            echo "::error::failed to install the required Android packages"
+            "$SDKMANAGER" --list | grep -E 'android-37|build-tools;37' || true
+            exit 1
+          }
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify tag matches the app version
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match versionName ${VERSION}; bump the version or retag"
+            exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "CODE=${CODE}" >> "$GITHUB_ENV"
+
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # Missing secrets fail the run: a release must never silently fall
+          # back to the debug key.
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::secret ${name} is not configured"
+              exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "${KEYSTORE_BASE64}" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+          # Hand the keystore to Gradle through the environment; it never enters
+          # the workspace.
+          {
+            echo "MIFREEFORM_KEYSTORE=$RUNNER_TEMP/signing/release.keystore"
+            echo "MIFREEFORM_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+            echo "MIFREEFORM_KEY_ALIAS=${KEY_ALIAS}"
+            echo "MIFREEFORM_KEY_PASSWORD=${KEY_PASSWORD}"
+          } >> "$GITHUB_ENV"
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build the signed APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Package the release APK
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          TARGET="Mi-FreeForm-${VERSION}.apk"
+          cp "$APK" "$TARGET"
+          SHA=$(sha256sum "$TARGET" | cut -d' ' -f1)
+          echo "${SHA}  ${TARGET}" > "${TARGET}.sha256"
+          echo "SHA=${SHA}" >> "$GITHUB_ENV"
+
+      - name: Compose release notes
+        run: |
+          # Previous tag, or the whole history for the first release.
+          PREV_TAG=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -n "${PREV_TAG}" ]; then
+            RANGE="${PREV_TAG}..${GITHUB_REF_NAME}"
+            FULL_CHANGELOG="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${GITHUB_REF_NAME}"
+          else
+            RANGE="${GITHUB_REF_NAME}"
+            FULL_CHANGELOG="https://github.com/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}"
+          fi
+
+          {
+            echo "## Module information"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Version | \`${VERSION} (${CODE})\` |"
+            echo "| APK | \`Mi-FreeForm-${VERSION}.apk\` |"
+            echo "| SHA-256 | \`${SHA}\` |"
+            echo "| Commit | [\`${GITHUB_SHA::7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) |"
+            echo "| Signer | release keystore (same as Canary) |"
+            echo "| Environment | Android 17 (API 37) · libxposed API 102 |"
+            echo ""
+            echo "## Changelog"
+            echo ""
+            git log "${RANGE}" --pretty=format:"[\`%h\`](https://github.com/${GITHUB_REPOSITORY}/commit/%H) %s"
+            echo ""
+            echo ""
+            echo "## Full changelog"
+            echo ""
+            echo "${FULL_CHANGELOG}"
+          } > release-notes.md
+
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="Mi-FreeForm-${VERSION}.apk"
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Mi-FreeForm v${VERSION}" \
+            --notes-file release-notes.md \
+            "${APK}" "${APK}.sha256"

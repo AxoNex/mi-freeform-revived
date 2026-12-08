@@ -1,5 +1,6 @@
 *.iml
 .gradle/
+.kotlin/
 build/
 local.properties
 .idea/
@@ -8,8 +9,14 @@ captures/
 .cxx/
 *.apk
 *.aab
-
-.kotlin/
 *.log
+.DS_Store
 
+# Signing material: keys and their properties never enter the repository.
+keystore.properties
+*.jks
+*.keystore
+
+# Local build environment and scratch space used while developing.
 .build-env/
+.work/

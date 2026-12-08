@@ -1,0 +1,126 @@
+name: Canary
+
+# Every push (any branch), pull request and manual run builds a release-signed
+# Canary APK. Required secrets (create them with the Init Signing Keys workflow):
+# ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /
+# ANDROID_KEY_PASSWORD.
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest run of a branch keeps building; stale runs are cancelled.
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  canary:
+    name: Build canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        run: |
+          # Hosted runners ship an Android SDK; android-actions/setup-android is
+          # not used because the current SDK repository no longer has a "tools"
+          # package and that action fails on it.
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under ${SDK}/cmdline-tools"
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK}" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" || {
+            echo "::error::failed to install the required Android packages"
+            "$SDKMANAGER" --list | grep -E 'android-37|build-tools;37' || true
+            exit 1
+          }
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # Missing secrets fail the run: Canary and Release must use the same
+          # signer and must never silently fall back to the debug key.
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::secret ${name} is not configured; run the Init Signing Keys workflow first"
+              exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "${KEYSTORE_BASE64}" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+          # Hand the keystore to Gradle through the environment; it never enters
+          # the workspace.
+          {
+            echo "MIFREEFORM_KEYSTORE=$RUNNER_TEMP/signing/release.keystore"
+            echo "MIFREEFORM_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+            echo "MIFREEFORM_KEY_ALIAS=${KEY_ALIAS}"
+            echo "MIFREEFORM_KEY_PASSWORD=${KEY_PASSWORD}"
+          } >> "$GITHUB_ENV"
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build the signed APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Package the canary APK
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          TARGET="Mi-FreeForm-canary-${VERSION}-${GITHUB_SHA::7}.apk"
+          cp "$APK" "$TARGET"
+          SHA=$(sha256sum "$TARGET" | cut -d' ' -f1)
+          echo "${SHA}  ${TARGET}" > "${TARGET}.sha256"
+          {
+            echo "## Canary build"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Version | \`${VERSION} (${CODE})\` |"
+            echo "| Commit | [\`${GITHUB_SHA::7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) |"
+            echo "| Branch | \`${GITHUB_REF_NAME}\` |"
+            echo "| SHA-256 | \`${SHA}\` |"
+            echo "| Signer | release keystore |"
+            echo "| Artifact | \`${TARGET}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the canary APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mi-FreeForm-canary
+          path: |
+            Mi-FreeForm-canary-*.apk
+            Mi-FreeForm-canary-*.apk.sha256
+          retention-days: 14
