@@ -39,18 +39,57 @@ working.
 
 * LineageOS 24 (Android 17) device (`system_server` hooks plus `Launcher3` hooks).
 * A libxposed **API 102** framework (e.g. LSPosed) and root.
-* Android SDK platform 37 and JDK 17 to build.
+* Android SDK platform 37 and JDK 21 to build.
 
 ## Building
 
-```bash
-./gradlew :app:assembleDebug
-```
+Builds run on GitHub Actions; the workflows are the supported build path and no local build
+is required or part of the release process.
 
-The APK is written to `app/build/outputs/apk/debug/`.
+| Workflow | Trigger | Output |
+| --- | --- | --- |
+| `Canary` | every push, pull request, manual run | release-signed, non-published APK artifact (14 days) |
+| `Release` | pushing a `v<versionName>` tag | GitHub release with the APK, its `.sha256` and release notes |
+| `Init Signing Keys` | manual | validates or generates the release keystore secrets |
+
+`Canary` and `Release` both build with `./gradlew --no-daemon assembleRelease`; both read the
+keystore exclusively from repository secrets, so CI never needs a key in the working tree.
 
 The libxposed API 102 jar is vendored in `app/libs/` and used as `compileOnly`: the framework
 provides the API at runtime, so it must not be packaged into the APK.
+
+## Versioning
+
+The project version lives in exactly one place:
+
+* `app/build.gradle.kts` -- `versionCode` and `versionName` in `defaultConfig`.
+
+`META-INF/xposed/module.prop` only carries the libxposed API range (`minApiVersion` /
+`targetApiVersion`), not the app version. When releasing, bump both values, commit, then push a
+tag whose name matches `versionName` (for example `v1.1.0`); the `Release` workflow refuses to
+publish when they differ.
+
+## Release signing
+
+All four values are repository secrets, created once by the `Init Signing Keys` workflow
+(`.github/workflows/init-keys.yml`, `scripts/init-signing-keys.sh`):
+
+| Secret | Content |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | base64 of the PKCS12 keystore |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_ALIAS` | key alias (default `axonex`) |
+| `ANDROID_KEY_PASSWORD` | key password |
+
+The preferred path is to generate the keystore locally and enter the four values in
+**Settings -> Secrets and variables -> Actions**; the key then never travels through Actions.
+The workflow's `generate` mode exists for convenience, but its `secrets_token` input stays in
+the run event, so delete the run afterwards. `validate` mode only prints certificate metadata.
+
+`app/build.gradle.kts` reads signing values from `keystore.properties` (git-ignored) first and
+from `MIFREEFORM_KEYSTORE` / `MIFREEFORM_KEYSTORE_PASSWORD` / `MIFREEFORM_KEY_ALIAS` /
+`MIFREEFORM_KEY_PASSWORD` second. Without either, release builds fall back to the debug key so
+a fork still builds, and both CI workflows fail instead of publishing an unsigned build.
 
 ## How it works
 
@@ -113,8 +152,8 @@ The overlay app (`MainActivity` → *Settings*) edits the values stored in
   logged no-op if a symbol cannot be resolved.
 * If the system refuses to move a task onto the virtual display, the module falls back to
   launching the activity with `ActivityOptions#setLaunchDisplayId`.
-* Only verified by compiling against Android 17 (SDK 37); no physical LineageOS 24 device was
-  available while this release was prepared.
+* CI verifies the module compiles against Android 17 (SDK 37) and that the signed APK contains
+  the libxposed descriptors; behavioural testing happens on a physical LineageOS 24 device.
 
 ## License
 
