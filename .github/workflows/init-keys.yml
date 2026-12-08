@@ -1,24 +1,24 @@
 name: Init Signing Keys
 
-# One-shot setup for the release signing key.
+# One-shot setup / validation of the release signing key.
 #
 # Security notes:
 # * no password or keystore content is ever printed, summarised or uploaded;
-# * every sensitive value is passed through ::add-mask:: first, so an accidental
+# * every sensitive value goes through ::add-mask:: first, so an accidental
 #   print becomes ***;
 # * the temporary keystore is shredded when the job ends;
 # * secrets cannot be read back, so CI can never echo a password.
 #
-# Recommended path (see README.md, "Release signing"): generate the keystore
-# locally and enter the four secrets in Settings -> Secrets, so the key never
-# travels through Actions. The generate mode takes a PAT as input, and
-# workflow_dispatch inputs stay in the run event -- only use it on a private
-# repository whose run records you delete immediately.
+# See README.md, "Release signing": the recommended path is to generate the
+# keystore locally and enter the four secrets in Settings -> Secrets, so the
+# key never travels through Actions. The generate mode takes a PAT as input,
+# and workflow_dispatch inputs stay in the run event -- only use it on a
+# private repository whose run records you delete immediately.
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'validate = check the existing secrets; generate = create a key and store it as secrets'
+        description: 'validate checks the existing secrets; generate creates a key and stores it as secrets'
         required: true
         default: validate
         type: choice
@@ -26,7 +26,7 @@ on:
           - validate
           - generate
       alias:
-        description: 'keytool alias (ignored in validate mode, which uses ANDROID_KEY_ALIAS)'
+        description: 'keytool alias (validate mode uses ANDROID_KEY_ALIAS)'
         required: false
         default: axonex
       validity:
@@ -41,8 +41,8 @@ permissions:
   contents: read
 
 jobs:
-  init-keys:
-    name: ${{ inputs.mode }} release signing key
+  bootstrap:
+    name: Bootstrap the release signing key
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
