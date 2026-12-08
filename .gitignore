@@ -17,6 +17,3 @@ keystore.properties
 *.jks
 *.keystore
 
-# Local build environment and scratch space used while developing.
-.build-env/
-.work/
